@@ -2314,6 +2314,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "proton-media-rs"
+version = "0.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "135fc9680d64a0040c65271fcf0d1e994ff48299b70d9fc1bc354fc51f0a4024"
+dependencies = [
+ "async-trait",
+ "futures",
+ "lru",
+ "proton-drive-rs",
+ "proton-sdk",
+ "sha2",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "proton-sdk"
 version = "0.17.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2456,7 +2473,7 @@ dependencies = [
 
 [[package]]
 name = "read-app"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "proton-base-rs",
@@ -2468,7 +2485,7 @@ dependencies = [
 
 [[package]]
 name = "read-bridge"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "jni",
@@ -2481,7 +2498,7 @@ dependencies = [
 
 [[package]]
 name = "read-core"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "regex",
@@ -2491,12 +2508,14 @@ dependencies = [
 
 [[package]]
 name = "read-drive"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "anyhow",
+ "async-trait",
  "proton-base-rs",
  "proton-drive-rs",
  "proton-drive-tree-rs",
+ "proton-media-rs",
  "proton-sdk",
  "quick-xml",
  "read-core",
@@ -2512,7 +2531,7 @@ dependencies = [
 
 [[package]]
 name = "read-local"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "proton-drive-rs",

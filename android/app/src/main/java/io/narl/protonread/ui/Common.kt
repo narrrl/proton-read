@@ -30,10 +30,10 @@ import io.narl.protonread.ui.theme.CoverShape
 import io.narl.protonread.ui.theme.InterDisplay
 import io.narl.protonread.ui.theme.LocalBrand
 
-/** The open-book mark, from the launcher icon. */
+/** The open-book mark of the launcher icon, without its plate. */
 @Composable
 internal fun BrandMark(size: Dp, modifier: Modifier = Modifier, alpha: Float = 1f) {
-    Image(painterResource(R.drawable.ic_read), null, modifier.size(size).clip(RoundedCornerShape(size / 4)), alpha = alpha)
+    Image(painterResource(R.drawable.ic_read_mark), contentDescription = null, modifier = modifier.size(size), alpha = alpha)
 }
 
 /** A page heading under the status bar, with actions at the end. */

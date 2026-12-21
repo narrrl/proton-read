@@ -19,6 +19,8 @@ reqwest = {version = "0.13", default-features = false,features=["json","rustls",
 zip.workspace = true
 quick-xml = {version="0.41",features=["serialize"]}
 regex = "1"
+proton-media-rs = { version = "0.6", features = ["drive"] }
+async-trait = "0.1"
 
 [dev-dependencies]
 tempfile = "3"

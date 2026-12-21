@@ -8,3 +8,4 @@ android/build/
 ios/build/
 ios/*.xcodeproj/
 ios/ProtonRead/Info.plist
+dist/

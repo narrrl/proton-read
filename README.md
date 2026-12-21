@@ -8,7 +8,7 @@ An unofficial community reader in development. See the [product plan](PLAN.md) a
 2. For a guest catalog choose **Add public share** and paste the full Proton Drive link including its fragment. Enter the custom password if needed. No account is required.
 3. Give each folder or share a distinct name. Choose a source, or **View in Library** from its menu, to filter the Library by it. Without a filter the Library combines all sources while keeping identically named series separate. **Scan for changes** in the source menu rescans manually. A failed or empty scan keeps the previous catalog.
 4. Put one series per folder. Scanning lists files recursively and groups archives by their immediate parent folder. **Files** lists volumes first, then loose releases. **Chapters** includes recognized singles and adds chapters found inside opened volumes. A collected version takes priority for duplicate chapter numbers. Files remains available for choosing a specific edition.
-5. Opening a remote archive reads the ZIP directory, optional ComicInfo.xml and requested images through whole Drive blocks. The reader keeps up to three recently used blocks in memory. Small archives can fit in one block. The shelf can fetch Drive thumbnails. Remote reading needs a connection and skips full-file manifest verification. Use trusted sources.
+5. Opening a remote archive reads the ZIP directory, optional ComicInfo.xml and requested images through whole Drive blocks. Blocks go through the same engine as Proton Stream: a 96 MiB memory ring, read-ahead of four blocks while you read forward, and a 1 GiB on-disk block cache beside the catalog database, so reopening a volume needs no download. Signing out or removing a source deletes the cached blocks. Small archives can fit in one block. The shelf can fetch Drive thumbnails. Remote reading needs a connection and skips full-file manifest verification. Use trusted sources.
 
 **Metadata** works on local imports on both platforms and on Android Drive titles. **Search AniList** sends the editable search text to AniList. Review the results and tap **Use this match** to save credits, description, genres, publication details and a cover when available. This allows requests to AniList’s image host, which can see your IP address and the requested image. The app caches successful cover downloads. **Clear AniList match** removes the selection and cached cover. There is no automatic title lookup or upload of files or reading history.
 
@@ -43,6 +43,12 @@ Use Rust 1.96+ and the default Cargo target directory. Run from the repository r
 - **iOS 17+** requires macOS, Xcode, XcodeGen and `rustup target add aarch64-apple-ios aarch64-apple-ios-sim`. Run `scripts/mobile.sh ios` for an unsigned Apple Silicon simulator build. Device signing is separate. This target awaits verification on macOS.
 - **Android reader tests** run with `cd android && gradle8 --no-daemon testDebugUnitTest` after generating the Android bindings. They run locally under Robolectric and require no phone.
 - **Bindings alone** can be generated with `scripts/mobile.sh bindings` on Linux or macOS.
+- **Signed Android release:** `scripts/build-signed-android.py` builds `android/app/build/outputs/apk/release/app-release.apk` with the key in `~/Keys/proton-read` (`release.json` and `release.p12`, both mode 600). `scripts/mobile.sh ipa` builds an unsigned `.ipa` in `dist/` on macOS.
+- **Branding:** edit `images/logo.svg`, then run `scripts/render-branding.py` (requires `rsvg-convert` and ImageMagick). It renders the Android adaptive and monochrome icon, the in-app mark and the iOS app icon. The generator is Proton Stream's, with a `read` target added.
+
+### Releasing
+
+Set the version in `Cargo.toml` and in `MARKETING_VERSION` in `ios/project.yml`, and add a `## <version>` entry to `CHANGELOG.md`. Then tag the commit on main with `v<version>` and push the tag. The Release workflow checks that the versions agree, runs the Rust checks, builds the signed APK and the unsigned `.ipa`, and publishes both with `SHA256SUMS` and the changelog entry. The Android version code follows from the version: major × 1,000,000 + minor × 1,000 + patch. Run the workflow by hand to rehearse a release without publishing.
 
 ### Android TLS smoke test
 

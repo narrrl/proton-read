@@ -1,11 +1,18 @@
 use anyhow::{Result, ensure};
-use proton_drive_rs::RevisionReader;
+use async_trait::async_trait;
+use proton_drive_tree_rs::DriveTree;
+use proton_media_rs::stream::{
+    RangeStream, RevisionBlocks, RevisionOpener, SharedBlocks, StreamConfig, StreamSource,
+};
+use proton_media_rs::{DiskCacheConfig, Error as MediaError};
+use proton_sdk::ids::NodeUid;
 use read_core::{Catalog, Release};
 use serde::Deserialize;
 use std::{
-    collections::VecDeque,
+    collections::{HashMap, HashSet, VecDeque},
     io::{self, Read, Seek, SeekFrom},
-    sync::Arc,
+    path::PathBuf,
+    sync::{Arc, Mutex, PoisonError},
 };
 use tokio::runtime::Runtime;
 // A ZIP parser makes many tiny seeks. Fetch complete Drive blocks on misses.
@@ -75,29 +82,156 @@ impl<F: FnMut(u64, u64) -> io::Result<Vec<u8>>> Read for Window<F> {
     }
 }
 
-type Fetch = Box<dyn FnMut(u64, u64) -> io::Result<Vec<u8>> + Send>;
+/// Memory for decrypted blocks across every open archive. A volume is 25 to
+/// 60 blocks, so this holds the current one and the next with room to spare.
+const RING_BYTES: u64 = 96 * 1024 * 1024;
+/// Blocks fetched ahead of the reader. One 4 MiB block holds a few pages, so
+/// this keeps roughly a chapter downloaded ahead while reading forward.
+const READAHEAD_BLOCKS: usize = 4;
+/// Disk budget for blocks already read, so reopening a volume costs nothing.
+pub const DISK_BYTES: u64 = 1024 * 1024 * 1024;
+
+/// What the opener needs to open one archive: which tree it lives in, the
+/// file, and the revision the catalog recorded.
+type Wanted = (DriveTree, NodeUid, Option<String>);
+
+/// Opens Drive revisions for [`StreamSource`]. The source calls it only on a
+/// miss, so the caller registers each archive first with [`Blocks::open`].
+#[derive(Default)]
+struct Opener {
+    wanted: Mutex<HashMap<String, Wanted>>,
+}
+
+#[async_trait]
+impl RevisionOpener<String> for Opener {
+    async fn open(&self, _scope: &str, key: &String) -> proton_media_rs::Result<SharedBlocks> {
+        let (tree, uid, expected) = self
+            .wanted
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(key)
+            .cloned()
+            .ok_or_else(|| MediaError::NotFound(format!("archive {key} was not requested")))?;
+        let reader = tree
+            .open_revision(&uid)
+            .await
+            .map_err(|e| MediaError::Source(Box::new(e)))?;
+        if expected.is_some_and(|r| r != reader.revision_id()) {
+            return Err(MediaError::NotFound(
+                "This archive changed. Refresh its catalog.".into(),
+            ));
+        }
+        Ok(Arc::new(RevisionBlocks::new(reader)))
+    }
+}
+
+/// Proton Stream's block engine: a shared memory ring, an on-disk block cache,
+/// read-ahead and an LRU of open revisions. Pages are read straight out of the
+/// blocks that hold them; no archive is downloaded whole.
+pub struct Blocks {
+    source: StreamSource<String>,
+    opener: Arc<Opener>,
+    open: HashSet<String>,
+}
+impl Blocks {
+    /// `cache` is where blocks persist between launches; `None` keeps them in
+    /// memory only.
+    pub fn new(rt: &Runtime, cache: Option<PathBuf>) -> Result<Self> {
+        let opener = Arc::new(Opener::default());
+        let mut config = StreamConfig::default()
+            .with_ring_bytes(RING_BYTES)
+            .with_readahead(READAHEAD_BLOCKS);
+        if let Some(root) = cache {
+            config = config.with_disk_cache(DiskCacheConfig::new(root).with_budget(DISK_BYTES));
+        }
+        let source = rt.block_on(StreamSource::new(opener.clone(), config))?;
+        Ok(Self {
+            source,
+            opener,
+            open: HashSet::new(),
+        })
+    }
+    /// Open one archive, or reuse the revision already open under `key`. The
+    /// key carries the catalog's revision id, so a changed file opens afresh.
+    pub fn open(&mut self, rt: &Runtime, key: &str, wanted: Wanted) -> Result<RangeStream<String>> {
+        self.opener
+            .wanted
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(key.to_string(), wanted);
+        let key = key.to_string();
+        let range = rt.block_on(async {
+            let range = self.source.open("", &key).await?;
+            // The ZIP directory sits at the tail and ComicInfo.xml is usually
+            // at either end: ask for both at once instead of one after another.
+            range.warm_edges();
+            Ok::<_, MediaError>(range)
+        })?;
+        self.open.insert(key);
+        Ok(range)
+    }
+    /// Close every open revision, for a tree or session that is going away.
+    /// With `wipe`, also delete the blocks kept on disk.
+    pub fn reset(&mut self, rt: &Runtime, wipe: bool) {
+        for key in self.open.drain() {
+            self.source.close("", &key);
+        }
+        self.opener
+            .wanted
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clear();
+        if wipe {
+            rt.block_on(self.source.clear_disk_cache());
+        }
+    }
+}
+
+/// Blocking `Read + Seek` over a [`RangeStream`], for the ZIP parser.
+pub struct Cursor {
+    rt: Arc<Runtime>,
+    range: RangeStream<String>,
+    pos: u64,
+}
+impl Seek for Cursor {
+    fn seek(&mut self, how: SeekFrom) -> io::Result<u64> {
+        let new = match how {
+            SeekFrom::Start(n) => Some(n),
+            SeekFrom::End(n) => self.range.size().checked_add_signed(n),
+            SeekFrom::Current(n) => self.pos.checked_add_signed(n),
+        };
+        self.pos = new.ok_or(io::ErrorKind::InvalidInput)?;
+        Ok(self.pos)
+    }
+}
+impl Read for Cursor {
+    fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
+        let n = self
+            .rt
+            .block_on(self.range.read_at(self.pos, out))
+            .map_err(|_| io::Error::other("Drive block unavailable"))?;
+        self.pos += n as u64;
+        Ok(n)
+    }
+}
+
 pub struct Stream {
     pub key: String,
     pub release: Release,
     pub chapters: Vec<(String, usize, usize)>,
     pub info: String,
-    window: Window<Fetch>,
+    cursor: Cursor,
 }
 impl Stream {
     pub fn open(
         key: String,
         name: String,
         rt: Arc<Runtime>,
-        revision: RevisionReader,
+        range: RangeStream<String>,
     ) -> Result<Self> {
-        let sizes = revision.block_sizes().to_vec();
-        let fetch: Fetch = Box::new(move |start, len| {
-            rt.block_on(revision.read_at(start, len))
-                .map_err(|_| io::Error::other("Drive block unavailable"))
-        });
-        let mut window = Window::new(&sizes, fetch);
-        let release = Release::inspect(name, &mut window)?;
-        let info = embedded_info(&mut window).unwrap_or_default();
+        let mut cursor = Cursor { rt, range, pos: 0 };
+        let release = Release::inspect(name, &mut cursor)?;
+        let info = embedded_info(&mut cursor).unwrap_or_default();
         let mut catalog = Catalog::build(vec![release]);
         let chapters = catalog
             .chapters
@@ -112,12 +246,12 @@ impl Stream {
             release: catalog.releases.remove(0),
             chapters,
             info,
-            window,
+            cursor,
         })
     }
     pub fn read(&mut self, page: usize) -> Result<Vec<u8>> {
-        self.window.rewind()?;
-        self.release.read_page(&mut self.window, page)
+        self.cursor.rewind()?;
+        self.release.read_page(&mut self.cursor, page)
     }
 }
 
@@ -189,5 +323,36 @@ fn comic_info_is_optional_and_bounded() -> Result<()> {
         "A & B · 2020\nStory"
     );
     assert!(read(&" ".repeat(262145)).is_err());
+    Ok(())
+}
+
+#[test]
+fn pages_read_through_split_blocks() -> Result<()> {
+    use proton_media_rs::stream::MemoryBlocks;
+    use std::io::{Cursor as Bytes, Write};
+    use zip::{ZipWriter, write::SimpleFileOptions};
+    let mut z = ZipWriter::new(Bytes::new(Vec::new()));
+    for (name, fill) in [("002.jpg", 2u8), ("001.jpg", 1), ("ComicInfo.xml", 0)] {
+        z.start_file(name, SimpleFileOptions::default())?;
+        if fill == 0 {
+            z.write_all(b"<ComicInfo><Writer>A</Writer></ComicInfo>")?;
+        } else {
+            z.write_all(&vec![fill; 3000])?;
+        }
+    }
+    let bytes = z.finish()?.into_inner();
+    // Uneven blocks so entries and the directory straddle block boundaries.
+    let blocks = bytes.chunks(1000).map(<[u8]>::to_vec).collect();
+    let rt = Arc::new(Runtime::new()?);
+    let range = RangeStream::offline(
+        "test".to_string(),
+        Arc::new(MemoryBlocks::new("r1", blocks)),
+        1 << 20,
+    );
+    let mut s = Stream::open("k".into(), "Vol 1.cbz".into(), rt, range)?;
+    assert_eq!(s.release.pages.len(), 2);
+    assert_eq!(s.info, "A");
+    assert_eq!(s.read(0)?, vec![1; 3000]);
+    assert_eq!(s.read(1)?, vec![2; 3000]);
     Ok(())
 }

@@ -4,6 +4,25 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose") version "2.2.21"
 }
 
+// The app's version is the workspace version in Cargo.toml, which the release
+// tag must match. The version code follows from it: major, minor and patch in
+// three digits each, so every release installs over the one before.
+val workspaceVersion = rootDir.resolve("../Cargo.toml").readLines()
+    .dropWhile { it.trim() != "[workspace.package]" }
+    .firstNotNullOfOrNull { Regex("""^version\s*=\s*"([^"]+)"""").find(it.trim())?.groupValues?.get(1) }
+    ?: error("Cargo.toml has no [workspace.package] version")
+val releaseVersionCode = Regex("""^(\d+)\.(\d+)\.(\d+)""").find(workspaceVersion)?.destructured
+    ?.let { (major, minor, patch) -> major.toInt() * 1_000_000 + minor.toInt() * 1_000 + patch.toInt() }
+    ?: error("Workspace version $workspaceVersion is not semver")
+tasks.register("printAndroidVersion") {
+    group = "help"
+    description = "Prints the Android version name and code, for release checks."
+    doLast {
+        println("versionName=$workspaceVersion")
+        println("versionCode=$releaseVersionCode")
+    }
+}
+
 android {
     namespace = "io.narl.protonread"
     compileSdk = 36
@@ -13,9 +32,29 @@ android {
         applicationId = "io.narl.protonread"
         minSdk = 30
         targetSdk = 36
-        versionCode = 6
-        versionName = "0.2.3"
+        versionCode = releaseVersionCode
+        versionName = workspaceVersion
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
+    }
+    // Keys stay outside the checkout: scripts/build-signed-android.py and the
+    // release workflow pass them in the environment. Without them, a release
+    // build is unsigned.
+    signingConfigs {
+        create("fromEnvironment") {
+            providers.environmentVariable("PR_ANDROID_KEYSTORE").orNull?.let { storeFile = file(it) }
+            storePassword = providers.environmentVariable("PR_ANDROID_STORE_PASSWORD").orNull
+            keyAlias = providers.environmentVariable("PR_ANDROID_KEY_ALIAS").orNull
+            keyPassword = providers.environmentVariable("PR_ANDROID_KEY_PASSWORD").orNull
+            storeType = "PKCS12"
+        }
+    }
+    buildTypes {
+        debug { versionNameSuffix = "-debug" }
+        release {
+            if (providers.environmentVariable("PR_ANDROID_KEYSTORE").isPresent) {
+                signingConfig = signingConfigs.getByName("fromEnvironment")
+            }
+        }
     }
     buildFeatures { compose = true }
     testOptions.unitTests.isIncludeAndroidResources = true

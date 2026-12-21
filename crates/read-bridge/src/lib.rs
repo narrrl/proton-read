@@ -236,9 +236,11 @@ impl Reader {
             .enumerate()
             .map(|(i, r)| Item {
                 read: at.is_some_and(|at| {
-                    let mine = c.chapters.iter().enumerate().filter(|(_, ch)| {
-                        ch.versions.iter().any(|v| v.release == i)
-                    });
+                    let mine = c
+                        .chapters
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, ch)| ch.versions.iter().any(|v| v.release == i));
                     let mut any = false;
                     let all = mine.into_iter().all(|(j, _)| {
                         any = true;

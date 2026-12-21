@@ -14,7 +14,14 @@ use proton_drive_tree_rs::{DriveTree, TreeSource, WalkOptions, walk};
 use proton_sdk::ids::NodeUid;
 use read_core::Release;
 use serde::{Deserialize, Serialize};
-use std::{collections::HashMap, path::Path, sync::Arc};
+use std::{
+    collections::{HashMap, VecDeque},
+    path::Path,
+    sync::Arc,
+};
+
+/// Archives kept parsed at once: the one being read and its neighbours.
+const OPEN_ARCHIVES: usize = 3;
 use tokio::runtime::Runtime;
 use uuid::Uuid;
 
@@ -40,7 +47,10 @@ pub struct Cloud {
     rt: Arc<Runtime>,
     auth: auth::Auth,
     trees: HashMap<String, DriveTree>,
-    stream: Option<stream::Stream>,
+    blocks: stream::Blocks,
+    /// Recently read archives, most recent first. Prefetching the next or
+    /// previous release must not evict the one being read.
+    streams: VecDeque<stream::Stream>,
 }
 pub struct Folder {
     pub id: String,
@@ -185,12 +195,16 @@ impl Cloud {
             let _guard = rt.enter();
             auth::Auth::restore(vault)?
         };
+        // Blocks persist beside the database, except for an in-memory one.
+        let cache = (path != Path::new(":memory:")).then(|| path.with_extension("blocks"));
+        let blocks = stream::Blocks::new(&rt, cache)?;
         Ok(Self {
             db,
             rt,
             auth,
             trees: HashMap::new(),
-            stream: None,
+            blocks,
+            streams: VecDeque::new(),
         })
     }
     pub fn username(&self) -> String {
@@ -207,7 +221,9 @@ impl Cloud {
         self.auth.cancel()
     }
     pub fn logout(&mut self) -> Result<()> {
-        self.stream = None;
+        self.streams.clear();
+        // Decrypted blocks of the account's files must not outlive the session.
+        self.blocks.reset(&self.rt, true);
         self.trees.clear();
         self.rt.block_on(self.auth.logout())?;
         self.db.execute("DELETE FROM matches WHERE id IN (SELECT series.id FROM series JOIN sources ON series.source=sources.id WHERE owner IS NOT NULL)",[])?;
@@ -353,7 +369,8 @@ impl Cloud {
             tx.execute("DELETE FROM series WHERE id=?1", [&key])?;
         }
         tx.commit()?;
-        self.stream = None;
+        self.streams.clear();
+        self.blocks.reset(&self.rt, false);
         self.trees.insert(id.into(), tree);
         Ok(count)
     }
@@ -408,7 +425,8 @@ impl Cloud {
             self.auth.vault.forget(id)?;
         }
         self.trees.remove(id);
-        self.stream = None;
+        self.streams.clear();
+        self.blocks.reset(&self.rt, true);
         let tx = self.db.transaction()?;
         tx.execute(
             "DELETE FROM matches WHERE id IN (SELECT id FROM series WHERE source=?1)",
@@ -545,18 +563,22 @@ impl Cloud {
     pub fn stream(&mut self, book: &RemoteBook, i: usize) -> Result<&mut stream::Stream> {
         let doc = book.docs.get(i).context("Unknown archive")?;
         let key = format!("{}/{}", book.id, doc.key());
-        if !self.stream.as_ref().is_some_and(|s| s.key == key) {
+        if let Some(at) = self.streams.iter().position(|s| s.key == key) {
+            let s = self.streams.remove(at).unwrap();
+            self.streams.push_front(s);
+        } else {
             let tree = self.tree(&book.source)?;
-            let revision = self.rt.block_on(tree.open_revision(&doc.uid)).context(
-                "Cannot open this archive. Check the connection or refresh its catalog.",
-            )?;
-            ensure!(
-                doc.revision
-                    .as_ref()
-                    .is_none_or(|r| r == revision.revision_id()),
-                "This archive changed. Refresh its catalog."
-            );
-            let s = stream::Stream::open(key, doc.name.clone(), self.rt.clone(), revision)
+            let range = self
+                .blocks
+                .open(
+                    &self.rt,
+                    &key,
+                    (tree, doc.uid.clone(), doc.revision.clone()),
+                )
+                .context(
+                    "Cannot open this archive. Check the connection or refresh its catalog.",
+                )?;
+            let s = stream::Stream::open(key, doc.name.clone(), self.rt.clone(), range)
                 .context("Unable to read the archive directory")?;
             self.db.execute(
                 "INSERT OR REPLACE INTO details VALUES(?1,?2,?3,?4)",
@@ -567,9 +589,10 @@ impl Cloud {
                     serde_json::to_string(&s.chapters)?
                 ],
             )?;
-            self.stream = Some(s);
+            self.streams.push_front(s);
+            self.streams.truncate(OPEN_ARCHIVES);
         }
-        Ok(self.stream.as_mut().unwrap())
+        Ok(self.streams.front_mut().unwrap())
     }
     pub fn save(&self, b: &RemoteBook, i: usize, p: u32, rtl: bool) -> Result<()> {
         let key = b.docs.get(i).context("Unknown archive")?.key();
