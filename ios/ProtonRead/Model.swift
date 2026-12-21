@@ -97,7 +97,7 @@ struct Catalog {
     let problem: String?
 }
 
-enum ReadError: LocalizedError {
+enum AppError: LocalizedError {
     case message(String)
     var errorDescription: String? {
         switch self { case let .message(text): text }
@@ -121,7 +121,7 @@ actor LibraryWorker {
     private var remote: String?
 
     private func cloud() throws -> Drive {
-        guard let drive else { throw ReadError.message("Proton Drive is unavailable on this device.") }
+        guard let drive else { throw AppError.message("Proton Drive is unavailable on this device.") }
         return drive
     }
 
