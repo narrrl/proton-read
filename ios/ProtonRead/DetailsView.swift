@@ -24,7 +24,7 @@ struct DetailsView: View {
                             .lineLimit(1).frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.pill).disabled(model.busy)
-                    if let info = model.match?.info, !info.isEmpty {
+                    if let info = model.match?.info ?? (model.info.isEmpty ? nil : model.info), !info.isEmpty {
                         Text(info).font(.inter(14)).foregroundStyle(Palette.muted)
                             .lineLimit(expanded ? nil : 4)
                             .onTapGesture { withAnimation { expanded.toggle() } }
@@ -50,8 +50,10 @@ struct DetailsView: View {
                         Toggle(isOn: Binding(get: { model.strip }, set: { model.setStrip($0) })) {
                             Label("Long strip", systemImage: "rectangle.split.1x2")
                         }
-                        Button(role: .destructive) { removing = true } label: {
-                            Label("Remove from device", systemImage: "trash")
+                        if model.opened?.local ?? true {
+                            Button(role: .destructive) { removing = true } label: {
+                                Label("Remove from device", systemImage: "trash")
+                            }
                         }
                     } label: { Image(systemName: "ellipsis.circle") }.accessibilityLabel("More")
                 }
@@ -85,6 +87,9 @@ struct DetailsView: View {
                               "\(book.volumes.count) \(book.volumes.count == 1 ? "file" : "files")"]
                 Text(counts.compactMap { $0 }.joined(separator: " · ")).font(.inter(13)).foregroundStyle(Palette.muted)
                 Text(book.rtl ? "Right to left" : "Left to right").font(.inter(12)).foregroundStyle(Palette.muted)
+                if let t = model.opened, !t.local, !t.sourceName.isEmpty {
+                    Label(t.sourceName, systemImage: "cloud").font(.inter(12)).foregroundStyle(Palette.muted)
+                }
                 if let t = model.opened, t.started { ProgressLine(percent: t.percent).padding(.top, 4) }
             }
         }

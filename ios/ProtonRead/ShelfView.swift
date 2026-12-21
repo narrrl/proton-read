@@ -15,9 +15,11 @@ struct ShelfView: View {
                     ContentUnavailableView {
                         Label("Open your first volume", systemImage: "book.closed")
                     } description: {
-                        Text("Import comics and manga from Files to read offline.")
+                        Text("Read CBZ and ZIP files from Proton Drive, a public share link, or Files on this device.")
                     } actions: {
-                        Button("Open files", action: addFiles).buttonStyle(.pill)
+                        Button("Add a Drive folder") { model.openSources("drive") }.buttonStyle(.pill)
+                        Button("Paste a share link") { model.openSources("link") }.buttonStyle(.tonalPill)
+                        Button("Open files", action: addFiles).buttonStyle(.tonalPill)
                     }
                     .padding(.top, 40)
                 } else {
@@ -51,7 +53,7 @@ struct ShelfView: View {
         .navigationDestination(isPresented: Binding(
             get: { model.detailsTab == .shelf && model.book != nil },
             set: { if !$0 { model.closeDetails() } })) {
-            DetailsView(model: model).zoomDestination(id: model.opened?.name ?? "", in: zoom)
+            DetailsView(model: model).zoomDestination(id: model.opened?.key ?? "", in: zoom)
         }
     }
 }
@@ -65,7 +67,7 @@ private struct Hero: View {
     var body: some View {
         HStack(alignment: .bottom, spacing: 16) {
             Button { model.open(title) } label: {
-                CoverView(model: model, title: title).frame(width: 120).zoomSource(id: title.name, in: namespace)
+                CoverView(model: model, title: title).frame(width: 120).zoomSource(id: title.key, in: namespace)
             }.buttonStyle(.plain).accessibilityLabel("Details for \(title.name)")
             VStack(alignment: .leading, spacing: 6) {
                 Text("Continue reading").font(.inter(12, semibold: true, relativeTo: .caption)).foregroundStyle(Palette.copper)

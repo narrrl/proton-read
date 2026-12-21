@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- iOS: a Sources tab to sign in to Proton Drive (with mailbox password, authenticator code and human verification), add Drive folders and device backups, and add public share links. Drive series appear on the shelf and in the library, and open in the reader like local ones.
+
 ## 0.3.0
 
 First public release.

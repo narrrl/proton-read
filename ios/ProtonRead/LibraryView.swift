@@ -6,7 +6,8 @@ struct LibraryView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        let shown = filterTitles(model.titles, query: model.query, progress: model.progress, sort: model.sort)
+        let shown = filterTitles(model.titles, query: model.query, progress: model.progress, source: model.source,
+                                 sort: model.sort)
         // Large type does not fit two caption lines under a narrow cover: use the list.
         let list = !model.grid || typeSize.isAccessibilitySize
         Group {
@@ -17,17 +18,20 @@ struct LibraryView: View {
                     Text(model.titles.isEmpty ? "Import files from the Shelf." : "Try another search or clear the filters.")
                 } actions: {
                     if !model.titles.isEmpty {
-                        Button("Clear filters") { model.query = ""; model.progress = .all }.buttonStyle(.tonalPill)
+                        Button("Clear filters") { model.query = ""; model.progress = .all; model.source = "" }.buttonStyle(.tonalPill)
                     }
                 }
             } else if list {
                 List(shown) { t in
                     Button { model.open(t) } label: {
                         HStack(spacing: 14) {
-                            CoverView(model: model, title: t).frame(width: 52).zoomSource(id: t.name, in: zoom)
+                            CoverView(model: model, title: t).frame(width: 52).zoomSource(id: t.key, in: zoom)
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(t.name).font(.inter(15, semibold: true)).lineLimit(2)
                                 Text(t.started ? t.resumeLabel : t.detail).font(.inter(13)).foregroundStyle(Palette.muted)
+                                if !t.sourceName.isEmpty, !model.sources.isEmpty {
+                                    Text(t.sourceName).font(.inter(12)).foregroundStyle(Palette.muted).lineLimit(1)
+                                }
                                 if t.started { ProgressLine(percent: t.percent).frame(maxWidth: 220) }
                             }
                             Spacer()
@@ -52,6 +56,7 @@ struct LibraryView: View {
                 ForEach(ProgressFilter.allCases) { Text($0.rawValue).tag($0) }
             }
             .pickerStyle(.segmented).padding(.horizontal, 16).padding(.bottom, 8)
+            .frame(maxWidth: .infinity)
             .background(Palette.page)
         }
         .background(Palette.page)
@@ -59,6 +64,18 @@ struct LibraryView: View {
         .searchable(text: $model.query, prompt: "Search titles")
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
+                if !model.sources.isEmpty {
+                    Menu {
+                        Picker("Source", selection: $model.source) {
+                            Text("All sources").tag("")
+                            Text("On this device").tag(localSource)
+                            ForEach(model.sources, id: \.id) { Text($0.name).tag($0.id) }
+                        }
+                    } label: {
+                        Image(systemName: model.source.isEmpty
+                              ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
+                    }.accessibilityLabel("Source")
+                }
                 Menu {
                     Picker("Sort", selection: $model.sort) {
                         ForEach(SortOrder.allCases) { Text($0.rawValue).tag($0) }
@@ -72,7 +89,7 @@ struct LibraryView: View {
         .navigationDestination(isPresented: Binding(
             get: { model.detailsTab == .library && model.book != nil },
             set: { if !$0 { model.closeDetails() } })) {
-            DetailsView(model: model).zoomDestination(id: model.opened?.name ?? "", in: zoom)
+            DetailsView(model: model).zoomDestination(id: model.opened?.key ?? "", in: zoom)
         }
     }
 }

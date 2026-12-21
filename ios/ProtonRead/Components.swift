@@ -9,7 +9,7 @@ struct CoverView: View {
 
     var body: some View {
         CoverArt(name: title.name, image: image, ribbon: ribbon ?? title.started)
-            .task(id: "\(title.name)/\(model.revision)") { image = await model.cover(title.name) }
+            .task(id: "\(title.key)/\(model.revision)") { image = await model.cover(title) }
     }
 }
 
@@ -94,7 +94,7 @@ struct Tile: View {
     var body: some View {
         Button { model.open(title) } label: {
             VStack(alignment: .leading, spacing: 4) {
-                CoverView(model: model, title: title).zoomSource(id: title.name, in: namespace)
+                CoverView(model: model, title: title).zoomSource(id: title.key, in: namespace)
                 if title.started { ProgressLine(percent: title.percent).padding(.top, 4) }
                 Text(title.name).font(.inter(15, semibold: true, relativeTo: .subheadline)).lineLimit(2)
                     .padding(.top, 4)

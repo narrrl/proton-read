@@ -1,10 +1,21 @@
 import SwiftUI
 import ImageIO
 
-/// One imported series on the shelf.
+let localSource = "local"
+
+/// One series on the shelf: imported onto this device, or from a Drive source.
 struct Title: Identifiable, Hashable {
+    /// `local:<series>` or `remote:<catalog id>`.
+    let key: String
     let name: String
-    var id: String { name }
+    let source: String
+    let sourceName: String
+    var id: String { key }
+    var local: Bool { source == localSource }
+    /// The Drive catalog id, for a title from a Drive source.
+    var remoteId: String? { local ? nil : String(key.dropFirst("remote:".count)) }
+    /// The key the metadata store files AniList matches and covers under.
+    var metadataKey: String { remoteId ?? key }
     let detail: String
     let started: Bool
     let updated: Int64
@@ -37,15 +48,17 @@ enum ProgressFilter: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 }
 
-func filterTitles(_ titles: [Title], query: String, progress: ProgressFilter, sort: SortOrder) -> [Title] {
+func filterTitles(_ titles: [Title], query: String, progress: ProgressFilter, source: String = "",
+                  sort: SortOrder) -> [Title] {
     let words = query.lowercased().split(whereSeparator: \.isWhitespace)
     let kept = titles.filter { t in
+        guard source.isEmpty || t.source == source else { return false }
         let state = switch progress {
         case .all: true
         case .reading: t.started
         case .unread: !t.started
         }
-        return state && words.allSatisfy { t.name.lowercased().contains($0) }
+        return state && words.allSatisfy { t.name.lowercased().contains($0) || t.sourceName.lowercased().contains($0) }
     }
     switch sort {
     case .recent: return kept.sorted { ($0.updated, $1.name) > ($1.updated, $0.name) }
@@ -70,6 +83,27 @@ struct EndCard: Equatable {
     let label: String
 }
 
+struct Opened {
+    let book: Book
+    let marks: [Item]
+    let info: String
+    let match: MangaMatch?
+}
+
+struct Catalog {
+    let titles: [Title]
+    let sources: [SourceRow]
+    let username: String
+    let problem: String?
+}
+
+enum ReadError: LocalizedError {
+    case message(String)
+    var errorDescription: String? {
+        switch self { case let .message(text): text }
+    }
+}
+
 struct Toast: Identifiable {
     let id = UUID()
     let text: String
@@ -81,7 +115,15 @@ struct Toast: Identifiable {
 actor LibraryWorker {
     private var shelf: Bookshelf?
     private var reader: Reader?
-    private var metadata: Drive?
+    /// The Drive catalogs, sign-in and AniList metadata. Nil only if its database failed to open.
+    private var drive: Drive?
+    /// The open title's catalog id when it comes from Drive; nil for a local title.
+    private var remote: String?
+
+    private func cloud() throws -> Drive {
+        guard let drive else { throw ReadError.message("Proton Drive is unavailable on this device.") }
+        return drive
+    }
 
     func load() throws -> [Title] {
         let manager = FileManager.default
@@ -92,38 +134,66 @@ actor LibraryWorker {
         values.isExcludedFromBackup = true
         try root.setResourceValues(values)
         shelf = try Bookshelf(directory: root.path)
-        metadata = try? Drive(path: root.appendingPathComponent("catalogs.sqlite3").path,
-                              store: KeychainSecretStore())
-        return try titles()
+        drive = try? Drive(path: root.appendingPathComponent("catalogs.sqlite3").path,
+                           store: KeychainSecretStore())
+        return try titles().titles
     }
 
-    func titles() throws -> [Title] {
-        guard let shelf else { return [] }
-        return try shelf.series().compactMap { name in
+    /// Every local series, then the series of every Drive source.
+    func titles() throws -> Catalog {
+        guard let shelf else { return Catalog(titles: [], sources: [], username: "", problem: nil) }
+        var all: [Title] = try shelf.series().compactMap { name in
             guard let e = try? shelf.preview(series: name) else { return nil }
-            return Title(name: name, detail: e.detail, started: e.started, updated: e.updated,
-                         added: e.added, resumeLabel: e.resumeLabel, percent: Int(e.percent))
+            return Title(key: localSource + ":" + name, name: name, source: localSource, sourceName: "On this device",
+                         detail: e.detail, started: e.started, updated: e.updated, added: e.added,
+                         resumeLabel: e.resumeLabel, percent: Int(e.percent))
+        }
+        guard let drive else { return Catalog(titles: all, sources: [], username: "", problem: nil) }
+        do {
+            let sources = try drive.sources()
+            let names = Dictionary(sources.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a })
+            all += try drive.titles().map { t in
+                Title(key: "remote:" + t.id, name: t.name, source: t.source, sourceName: names[t.source] ?? "",
+                      detail: t.detail, started: t.started, updated: t.updated, added: 0,
+                      resumeLabel: t.started ? t.detail : "", percent: Int(t.percent))
+            }
+            return Catalog(titles: all, sources: sources, username: try drive.username(), problem: nil)
+        } catch {
+            return Catalog(titles: all, sources: [], username: "",
+                           problem: "Drive unavailable. " + error.localizedDescription)
         }
     }
 
-    func cover(_ name: String) -> CGImage? {
-        if let metadata, let bytes = try? metadata.cover(id: "local:" + name), !bytes.isEmpty,
+    func cover(_ title: Title) -> CGImage? {
+        if let remote = title.remoteId {
+            guard let bytes = try? drive?.cover(id: remote), !bytes.isEmpty else { return nil }
+            return try? decode(bytes, limit: 640)
+        }
+        if let drive, let bytes = try? drive.cover(id: title.key), !bytes.isEmpty,
            let image = try? decode(bytes, limit: 640) { return image }
-        guard let entry = try? shelf?.preview(series: name) else { return nil }
+        guard let entry = try? shelf?.preview(series: title.name) else { return nil }
         return try? decode(entry.cover, limit: 640)
     }
 
-    func match(_ title: String) throws -> MangaMatch? { try metadata?.matching(id: "local:" + title) }
+    func lookup(_ query: String) throws -> [MangaMatch] { try cloud().search(query: query) }
 
-    func lookup(_ query: String) throws -> [MangaMatch] {
-        guard let metadata else { throw CocoaError(.fileReadUnknown) }
-        return try metadata.search(query: query)
+    func choose(_ key: String, _ match: MangaMatch?) throws { try cloud().choose(id: key, selection: match) }
+
+    // Drive sources and the account.
+
+    func login(user: String, password: String, answer: String) throws -> String {
+        let drive = try cloud()
+        // A fresh password starts a new attempt; an answer continues the pending one.
+        if !password.isEmpty { try drive.cancel() }
+        return try drive.login(user: user, password: password, answer: answer)
     }
 
-    func choose(_ title: String, _ match: MangaMatch?) throws {
-        guard let metadata else { throw CocoaError(.fileWriteUnknown) }
-        try metadata.choose(id: "local:" + title, selection: match)
-    }
+    func cancelLogin() { try? drive?.cancel() }
+
+    func folders(_ parent: String) throws -> [SourceRow] { try cloud().folders(parent: parent) }
+
+    /// Add, rescan or remove a source, or sign out; [change] runs against the catalogs.
+    func change(_ change: (Drive) throws -> Void) throws { try change(try cloud()) }
 
     func add(_ urls: [URL], to title: String, progress: @MainActor @Sendable (Int) -> Void) async throws -> [String] {
         guard let shelf else { throw CocoaError(.fileReadUnknown) }
@@ -145,47 +215,73 @@ actor LibraryWorker {
     func remove(_ title: String) throws {
         guard let shelf else { throw CocoaError(.fileReadUnknown) }
         try shelf.removeSeries(series: title)
-        try? choose(title, nil)
+        try? choose(localSource + ":" + title, nil)
         reader = nil
     }
 
     func bookmark(_ place: Place, enabled: Bool) throws -> [Item] {
+        if let remote { return try cloud().setBookmark(id: remote, place: place, enabled: enabled) }
         guard let reader else { throw CocoaError(.fileReadUnknown) }
         return try reader.setBookmark(place: place, enabled: enabled)
     }
 
-    func open(_ name: String) throws -> (Book, [Item]) {
+    /// Open a title for its details and the reader: its book, bookmarks, Drive notes and AniList match.
+    func open(_ title: Title) throws -> Opened {
+        if let id = title.remoteId {
+            let drive = try cloud()
+            let book = try drive.book(id: id)
+            let marks = try drive.bookmarks(id: id)
+            reader = nil
+            remote = id
+            return Opened(book: book, marks: marks, info: (try? drive.info(id: id)) ?? "",
+                          match: try? drive.matching(id: id))
+        }
         guard let shelf else { throw CocoaError(.fileReadUnknown) }
-        let session = try shelf.open(series: name)
+        let session = try shelf.open(series: title.name)
         reader = session
-        return (session.book(), try session.bookmarks())
+        remote = nil
+        return Opened(book: session.book(), marks: try session.bookmarks(), info: "",
+                      match: try? drive?.matching(id: title.key))
     }
 
-    func book() -> Book? { reader?.book() }
+    func book() -> Book? {
+        if let remote { return try? drive?.book(id: remote) }
+        return reader?.book()
+    }
+
+    /// The page at [place], and where it really is: Drive may move a place whose file changed.
+    private func frameAt(_ place: Place) throws -> (Frame, Place) {
+        if let remote {
+            let shown = try cloud().frame(id: remote, place: place)
+            return (shown.frame, shown.actual)
+        }
+        guard let reader else { throw CocoaError(.fileReadUnknown) }
+        return (try reader.frame(place: place), place)
+    }
 
     func render(_ place: Place) throws -> Rendered {
-        guard let reader else { throw CocoaError(.fileReadUnknown) }
-        var frame = try reader.frame(place: place)
+        let (raw, actual) = try frameAt(place)
+        var frame = raw
         let image = try decode(frame.bytes, limit: 3072)
         frame.bytes = Data()
-        return Rendered(frame: frame, image: image, place: place, partner: nil, next: frame.next)
+        return Rendered(frame: frame, image: image, place: actual, partner: nil, next: frame.next)
     }
 
-    func frame(_ place: Place) throws -> Frame {
-        guard let reader else { throw CocoaError(.fileReadUnknown) }
-        var frame = try reader.frame(place: place)
+    func frame(_ place: Place) throws -> (Frame, Place) {
+        let (raw, actual) = try frameAt(place)
+        var frame = raw
         frame.bytes = Data()
-        return frame
+        return (frame, actual)
     }
 
     func remember(_ place: Place, rtl: Bool) {
-        try? reader?.remember(place: place, rtl: rtl)
+        if let remote { try? drive?.remember(id: remote, place: place, rtl: rtl) }
+        else { try? reader?.remember(place: place, rtl: rtl) }
     }
 
     /// A long-strip page about [width] pixels wide, however tall it is.
     func strip(_ place: Place, width: Int) throws -> CGImage {
-        guard let reader else { throw CocoaError(.fileReadUnknown) }
-        let bytes = try reader.frame(place: place).bytes
+        let bytes = try frameAt(place).0.bytes
         guard let source = CGImageSourceCreateWithData(bytes as CFData, nil),
               let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
               let w = props[kCGImagePropertyPixelWidth] as? Int, let h = props[kCGImagePropertyPixelHeight] as? Int,
@@ -223,7 +319,7 @@ func spread(_ first: CGImage, _ second: CGImage, rtl: Bool) -> CGImage? {
     return context.makeImage()
 }
 
-enum AppTab: Hashable { case shelf, library, settings }
+enum AppTab: Hashable { case shelf, library, sources, settings }
 
 @MainActor
 @Observable
@@ -238,7 +334,14 @@ final class ReadModel {
     var toast: Toast?
     var problem: String?
 
+    // Drive.
+    var sources: [SourceRow] = []
+    var username = ""
+    /// A Sources form to open next: "drive" or "link".
+    var sourcesIntent: String?
+
     // Library.
+    var source = ""
     var query = ""
     var progress: ProgressFilter = .all
     var sort: SortOrder = .recent
@@ -250,6 +353,7 @@ final class ReadModel {
     var book: Book?
     var marks: [Item] = []
     var match: MangaMatch?
+    var info = ""
     var results: [MangaMatch] = []
 
     // The reader.
@@ -286,31 +390,52 @@ final class ReadModel {
         }
     }
 
-    func load() { perform { self.titles = try await self.worker.load(); self.loaded = true } }
+    func load() {
+        perform {
+            self.titles = try await self.worker.load()
+            self.loaded = true
+            self.refresh()
+        }
+    }
 
+    /// Reload every series and Drive source.
     func refresh() {
         Task { @MainActor in
-            if let all = try? await worker.titles() { titles = all }
+            await reload()
             loaded = true
         }
     }
 
-    func cover(_ name: String) async -> CGImage? {
-        if let hit = covers.object(forKey: name as NSString) { return hit }
-        guard let image = await worker.cover(name) else { return nil }
-        covers.setObject(image, forKey: name as NSString)
+    private func reload() async {
+        do {
+            let catalog = try await worker.titles()
+            titles = catalog.titles
+            sources = catalog.sources
+            username = catalog.username
+            if let problem = catalog.problem { self.problem = problem }
+            if !source.isEmpty, source != localSource, !sources.contains(where: { $0.id == source }) { source = "" }
+        } catch { problem = error.localizedDescription }
+    }
+
+    func cover(_ title: Title) async -> CGImage? {
+        if let hit = covers.object(forKey: title.key as NSString) { return hit }
+        guard let image = await worker.cover(title) else { return nil }
+        covers.setObject(image, forKey: title.key as NSString)
         return image
     }
 
+    private func stripKey(_ t: Title) -> String { "strip:" + (t.local ? t.name : t.key) }
+
     func open(_ t: Title, resume: Bool = false, from tab: AppTab? = nil) {
         perform {
-            let (opened, bookmarks) = try await self.worker.open(t.name)
+            let state = try await self.worker.open(t)
             self.clearPages()
             self.opened = t
-            self.marks = bookmarks
-            self.match = try? await self.worker.match(t.name)
-            self.strip = UserDefaults.standard.bool(forKey: "strip:" + t.name)
-            var b = opened
+            self.marks = state.marks
+            self.match = state.match
+            self.info = state.info
+            self.strip = UserDefaults.standard.bool(forKey: self.stripKey(t))
+            var b = state.book
             if b.resumeLabel.isEmpty { b.rtl = self.defaultRtl }
             self.book = b
             if resume { self.show(b.resume) } else { self.detailsTab = tab ?? self.tab }
@@ -322,6 +447,7 @@ final class ReadModel {
         book = nil
         opened = nil
         match = nil
+        info = ""
         clearPages()
         refresh()
     }
@@ -353,6 +479,10 @@ final class ReadModel {
         let shown = try await worker.render(place)
         cache[place] = shown
         order.append(place)
+        if shown.place != place, cache[shown.place] == nil {
+            cache[shown.place] = shown
+            order.append(shown.place)
+        }
         if order.count > 8 { cache.removeValue(forKey: order.removeFirst()) }
         return shown
     }
@@ -453,7 +583,7 @@ final class ReadModel {
 
     func setStrip(_ enabled: Bool) {
         guard let t = opened else { return }
-        UserDefaults.standard.set(enabled, forKey: "strip:" + t.name)
+        UserDefaults.standard.set(enabled, forKey: stripKey(t))
         strip = enabled
         ending = nil
         if let p = page { show(p.place) }
@@ -467,17 +597,18 @@ final class ReadModel {
     func track(_ place: Place) {
         guard let current = page, current.place != place, let rtl = book?.rtl else { return }
         Task { @MainActor in
-            guard let frame = try? await worker.frame(place) else { return }
-            await worker.remember(place, rtl: rtl)
-            page = Rendered(frame: frame, image: current.image, place: place, partner: nil, next: frame.next)
-            book?.resume = place
+            guard let shown = try? await worker.frame(place) else { return }
+            let (frame, actual) = shown
+            await worker.remember(actual, rtl: rtl)
+            page = Rendered(frame: frame, image: current.image, place: actual, partner: nil, next: frame.next)
+            book?.resume = actual
             book?.resumeLabel = frame.label
         }
     }
 
     func stripEnd(release: UInt32, count: UInt32) {
         Task { @MainActor in
-            let next = (try? await worker.frame(Place(release: release, page: count - 1)))?.next
+            let next = (try? await worker.frame(Place(release: release, page: count - 1)))?.0.next
             ending = EndCard(next: next, label: next.map(label) ?? "")
         }
     }
@@ -500,21 +631,21 @@ final class ReadModel {
             let skipped = try await self.worker.add(urls, to: name) { i in self.importStatus = (i, urls.count) }
             if let first = skipped.first { self.problem = "Skipped \(skipped.count) of \(urls.count) files. " + first }
             else { self.say("Imported \(urls.count) \(urls.count == 1 ? "file" : "files") into \(name)") }
-            self.titles = try await self.worker.titles()
+            await self.reload()
         }
     }
 
     func remove(_ name: String) {
         perform {
             try await self.worker.remove(name)
-            self.covers.removeObject(forKey: name as NSString)
+            self.covers.removeObject(forKey: (localSource + ":" + name) as NSString)
             self.detailsTab = nil
             self.book = nil
             self.opened = nil
             self.marks = []
             self.clearPages()
             self.say("Removed \(name)")
-            self.titles = try await self.worker.titles()
+            await self.reload()
         }
     }
 
@@ -526,14 +657,58 @@ final class ReadModel {
     }
 
     func selectMatch(_ choice: MangaMatch?) {
-        guard let name = book?.series else { return }
+        guard let title = opened else { return }
         perform {
-            try await self.worker.choose(name, choice)
+            try await self.worker.choose(title.metadataKey, choice)
             self.match = choice
             self.results = []
-            self.covers.removeObject(forKey: name as NSString)
+            self.covers.removeObject(forKey: title.key as NSString)
             self.revision += 1
             self.say(choice == nil ? "Match cleared" : "Using \(choice!.title)")
+        }
+    }
+
+    // Drive sources and the account.
+
+    /// One step of signing in: "done", "mailbox", "code", or a verification page URL.
+    func login(user: String, password: String, answer: String, then: @escaping (String) -> Void,
+               failed: @escaping () -> Void = {}) {
+        guard !busy else { return }
+        busy = true
+        Task { @MainActor in
+            defer { busy = false }
+            do {
+                let step = try await worker.login(user: user, password: password, answer: answer)
+                if step == "done" { username = user; await reload() }
+                then(step)
+            } catch {
+                problem = error.localizedDescription
+                failed()
+            }
+        }
+    }
+
+    func cancelLogin() { Task { await worker.cancelLogin() } }
+
+    /// Show the Sources tab, opening [intent] ("drive" or "link") there.
+    func openSources(_ intent: String) {
+        sourcesIntent = intent
+        tab = .sources
+    }
+
+    func folders(_ parent: String, then: @escaping ([SourceRow]) -> Void) {
+        perform { then(try await self.worker.folders(parent)) }
+    }
+
+    /// Change the Drive catalogs, then reload the shelf and say [message].
+    func updateCatalogs(_ message: String, then: @escaping () -> Void = {}, change: @escaping @Sendable (Drive) throws -> Void) {
+        perform {
+            try await self.worker.change(change)
+            self.covers.removeAllObjects()
+            self.revision += 1
+            await self.reload()
+            self.say(message)
+            then()
         }
     }
 }

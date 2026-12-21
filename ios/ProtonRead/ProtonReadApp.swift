@@ -14,7 +14,7 @@ struct ProtonReadApp: App {
     }
 }
 
-/// Shelf, Library and Settings, with the reader over everything.
+/// Shelf, Library, Sources and Settings, with the reader over everything.
 struct RootView: View {
     @State private var model = ReadModel()
     @State private var naming = false
@@ -27,6 +27,8 @@ struct RootView: View {
                 .tabItem { Label("Shelf", systemImage: "books.vertical") }.tag(AppTab.shelf)
             NavigationStack { LibraryView(model: model) }
                 .tabItem { Label("Library", systemImage: "square.grid.2x2") }.tag(AppTab.library)
+            NavigationStack { SourcesView(model: model) }
+                .tabItem { Label("Sources", systemImage: "cloud") }.tag(AppTab.sources)
             NavigationStack { SettingsView(model: model) }
                 .tabItem { Label("Settings", systemImage: "gearshape") }.tag(AppTab.settings)
         }
