@@ -359,7 +359,7 @@ private struct Verification: View {
 
     var body: some View {
         NavigationStack {
-            VerificationPage(url: url, solved: solved)
+            VerificationPage(url: url, answered: solved)
                 .navigationTitle("Verification").navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel", action: cancel) } }
         }
@@ -368,9 +368,9 @@ private struct Verification: View {
 
 private struct VerificationPage: UIViewRepresentable {
     let url: URL
-    let solved: (String) -> Void
+    let answered: (String) -> Void
 
-    func makeCoordinator() -> Coordinator { Coordinator(onSolved: solved) }
+    func makeCoordinator() -> Coordinator { Coordinator(onSolved: answered) }
 
     func makeUIView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
