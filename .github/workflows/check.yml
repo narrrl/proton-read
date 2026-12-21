@@ -11,8 +11,12 @@ jobs:
   rust:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
-      - run: rustup component add clippy rustfmt
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: '1.96'
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@v2.9.1
       - run: cargo fmt --all --check
       - run: cargo test --locked --workspace --features drive
       - run: cargo clippy --locked --workspace --features drive --all-targets -- -D warnings
@@ -20,11 +24,18 @@ jobs:
   android:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: '1.96'
+          targets: aarch64-linux-android, x86_64-linux-android
+      - uses: Swatinem/rust-cache@v2.9.1
+        with:
+          key: android
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.14.8'
@@ -35,19 +46,40 @@ jobs:
           packages: platform-tools ndk;30.0.16248370 build-tools;37.0.0 platforms;android-36
           log-accepted-android-sdk-licenses: false
       - run: |
-          rustup target add aarch64-linux-android x86_64-linux-android
-          cargo install cargo-ndk --version 4.1.2 --locked
+          cargo ndk --version 2>/dev/null | grep -Fxq 'cargo-ndk 4.1.2' ||
+            cargo install cargo-ndk --version 4.1.2 --locked
           export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/30.0.16248370"
           GRADLE=gradle scripts/mobile.sh android
           gradle -p android --no-daemon testDebugUnitTest
+      # A debug build to sideload from any branch. It installs beside the
+      # release, but not over it: the debug key signs it.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: android-debug-build
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
 
   ios:
     runs-on: macos-15
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: '1.96'
+          targets: aarch64-apple-ios, aarch64-apple-ios-sim
+      - uses: Swatinem/rust-cache@v2.9.1
+        with:
+          key: ios
       - run: |
           command -v xcodegen || brew install xcodegen
-          rustup target add aarch64-apple-ios aarch64-apple-ios-sim
           scripts/mobile.sh ios
           # The release path too, so a tag does not meet the device build first.
           scripts/mobile.sh ipa
+      # A test build to sideload from any branch, before a release.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ios-test-build
+          path: dist/*.ipa
+          if-no-files-found: error
+          retention-days: 14

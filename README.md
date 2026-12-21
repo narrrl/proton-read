@@ -39,11 +39,13 @@ Mobile imports are local only. **Remove series** asks for confirmation before re
 
 Use Rust 1.96+ and the default Cargo target directory. Run from the repository root. Generated bindings and binaries stay out of version control.
 
-- **Android 11+** requires JDK 17 or 21 (Gradle 8.14 does not run on newer JDKs, so set `JAVA_HOME`), Gradle 8.14.x, SDK 36, Build Tools 37, NDK 30 and cargo-ndk. Install Rust targets with `rustup target add aarch64-linux-android x86_64-linux-android`. Set `ANDROID_HOME` and `ANDROID_NDK_HOME`. Run `scripts/mobile.sh android` with `GRADLE` set to the Gradle executable if it differs from `gradle8`. The output is `android/app/build/outputs/apk/debug/app-debug.apk`. Run the script again after Gradle clean to regenerate bindings and libraries.
+- **Android 11+** requires JDK 17 or 21 (Gradle 8.14 does not run on newer JDKs, so set `JAVA_HOME`), Gradle 8.14.x, SDK 36, Build Tools 37, NDK 30 and cargo-ndk. Install Rust targets with `rustup target add aarch64-linux-android x86_64-linux-android`. Set `ANDROID_HOME` and `ANDROID_NDK_HOME`. Run `scripts/mobile.sh android` with `GRADLE` set to the Gradle executable if it differs from `gradle8`. The output is `android/app/build/outputs/apk/debug/app-debug.apk`. The debug build is `io.narl.protonread.debug`, named Proton Read Debug, so it installs beside the release instead of conflicting with it. Run the script again after Gradle clean to regenerate bindings and libraries.
 - **iOS 17+** requires macOS, Xcode, XcodeGen and `rustup target add aarch64-apple-ios aarch64-apple-ios-sim`. Run `scripts/mobile.sh ios` for an unsigned Apple Silicon simulator build. Device signing is separate. CI builds the simulator app and the device `.ipa` on every push to main.
+- **Test builds:** every run of the Check workflow, on main, a pull request or by hand on any branch, keeps the debug APK and the unsigned `.ipa` as artifacts for 14 days.
 - **Android reader tests** run with `cd android && gradle8 --no-daemon testDebugUnitTest` after generating the Android bindings. They run locally under Robolectric and require no phone.
 - **Bindings alone** can be generated with `scripts/mobile.sh bindings` on Linux or macOS.
 - **Signed Android release:** `scripts/build-signed-android.py` builds `android/app/build/outputs/apk/release/app-release.apk` with the key in `~/Keys/proton-read` (`release.json` and `release.p12`, both mode 600). `scripts/mobile.sh ipa` builds an unsigned `.ipa` in `dist/` on macOS.
+- **Patched crates:** `vendor/` holds a copy of rPGP with a faster S2K loop, applied by `.cargo/config.toml`. See `vendor/README.md`.
 - **Branding:** edit `images/logo.svg`, then run `scripts/render-branding.py` (requires `rsvg-convert` and ImageMagick). It renders the Android adaptive and monochrome icon, the in-app mark and the iOS app icon. The generator is Proton Stream's, with a `read` target added.
 
 ### Releasing

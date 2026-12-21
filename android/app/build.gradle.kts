@@ -30,6 +30,7 @@ android {
     buildToolsVersion = "37.0.0"
     defaultConfig {
         applicationId = "io.narl.protonread"
+        manifestPlaceholders["appLabel"] = "Proton Read"
         minSdk = 30
         targetSdk = 36
         versionCode = releaseVersionCode
@@ -49,7 +50,13 @@ android {
         }
     }
     buildTypes {
-        debug { versionNameSuffix = "-debug" }
+        // A debug build installs beside the release rather than conflicting
+        // with it: it has its own package and signing key.
+        debug {
+            applicationIdSuffix = ".debug"
+            versionNameSuffix = "-debug"
+            manifestPlaceholders["appLabel"] = "Proton Read Debug"
+        }
         release {
             if (providers.environmentVariable("PR_ANDROID_KEYSTORE").isPresent) {
                 signingConfig = signingConfigs.getByName("fromEnvironment")
