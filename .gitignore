@@ -1,0 +1,10 @@
+/target/
+.playwright-mcp/
+android/.gradle/
+android/.kotlin/
+android/local.properties
+android/**/build/
+android/build/
+ios/build/
+ios/*.xcodeproj/
+ios/ProtonRead/Info.plist

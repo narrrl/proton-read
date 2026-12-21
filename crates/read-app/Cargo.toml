@@ -1,0 +1,15 @@
+[package]
+name = "read-app"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+read-core = { path = "../read-core" }
+anyhow.workspace = true
+proton-base-rs = "0.2"
+serde_json = "1"
+
+[dev-dependencies]
+tempfile = "3"
+zip.workspace = true

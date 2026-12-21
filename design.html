@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Proton Read · Design study</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#211e30;color:#f4f2fa;font:16px Inter,system-ui,sans-serif;display:grid;place-items:center;min-height:100dvh}
+main{width:min(100vw,410px);height:min(100dvh,840px);background:#100e17;display:flex;flex-direction:column;overflow:hidden}
+@media(min-width:450px){main{border-radius:26px;box-shadow:0 20px 70px #100e17;margin:18px}}
+button,input{font:inherit;color:inherit}button{background:none;border:0;cursor:pointer;padding:0;min-height:44px;text-align:inherit}button:hover{filter:brightness(1.16)}:focus-visible{outline:3px solid #a48bff;outline-offset:2px}
+header,footer,.row{display:flex;align-items:center;justify-content:space-between;gap:12px}header,footer{padding:10px 18px;background:#17141f;flex:none}header strong{flex:1}footer button{flex:1;text-align:center;font-size:14px}footer{margin-top:auto}section{overflow:auto;padding:0 16px 22px;flex:1}
+h1{font-size:30px;letter-spacing:-1px;margin:20px 0}h2{font-size:20px;margin:24px 0 14px;letter-spacing:-.6px}h3{margin:0 0 8px;font-size:22px;letter-spacing:-.7px}small,.muted{color:#aaa4bd;font-size:14px}small{display:block;margin:4px 0}.active{color:#b7a5ff;font-weight:650}.mark{color:#e5b08d}
+.hero{gap:20px;justify-content:flex-start}.hero>button{width:42%;flex:none}.hero .primary{margin-top:12px}.primary{background:#6d4aff;border-radius:30px;padding:0 22px;font-weight:650;color:white;text-align:center}
+.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px 12px}.grid button{align-self:start;font-size:14px;font-weight:600}.grid small{font-weight:400;font-size:12px}
+.cover{display:block;position:relative;overflow:hidden;aspect-ratio:2/3;width:100%;margin-bottom:8px;border-radius:3px 6px 6px 3px;box-shadow:inset 4px 0 5px #0005,inset 6px 0 1px #fff3;container-type:inline-size}
+.cover b{position:absolute;left:10%;top:9%;font:bold 17cqw/.91 Georgia;letter-spacing:-.06em;max-width:85%;color:#fff}.cover i{position:absolute;right:9%;top:0;width:12%;height:19%;background:#e5b08d;clip-path:polygon(0 0,100% 0,100% 100%,50% 77%,0 100%)}
+.c0{background:linear-gradient(155deg,transparent 58%,#102139 58% 64%,transparent 64%),linear-gradient(20deg,#102139 22%,transparent 22%),radial-gradient(circle at 65% 51%,#ffe8b1 18%,transparent 18.5%),repeating-linear-gradient(175deg,transparent 0 6px,#fff3 7px 8px),linear-gradient(#17344c,#bd5550 65%,#477489 65%)}
+.c1{background:radial-gradient(ellipse at 30% 93%,#0a403b 25%,transparent 26%),radial-gradient(ellipse at 90% 80%,#569786 36%,transparent 37%),linear-gradient(#054644,#a8d7a3)}.c1 b{font-style:italic;top:18%}
+.c2{background:repeating-radial-gradient(circle at 86% 77%,#17141f 0 6px,#fcb239 7px 10px)}.c2 b,.c5 b{background:#17141f;padding:5%;font:bold 14cqw/1 system-ui}
+.c3{background:radial-gradient(circle at 50% 70%,#352550 16%,#c097f8 16.5% 23%,#392d64 24% 26%,transparent 27%),linear-gradient(125deg,#282445,#9779ce)}
+.c4{background:linear-gradient(45deg,#d55036 34%,transparent 34%),linear-gradient(135deg,#25243a 60%,#ffbca4 60%)}.c5{background:repeating-linear-gradient(45deg,#007caa 0 9px,#b6ebff 10px 14px)}
+.c6{background:radial-gradient(ellipse at bottom,#ef8c45 27%,#9f3c58 28% 50%,#571d43 51%)}
+.paper{background:#faf8ee;color:#282431;padding:28px;overflow:auto;flex:1;font:var(--size,20px)/1.58 Georgia,serif}.paper h2{font:normal 1.65em/1.1 Georgia;margin:14px 0 30px}.paper p+p{text-indent:1.4em}.paper p{margin:0}
+.sheet{background:#211e30;padding:10px 18px}.sheet:empty{display:none}.sheet button{min-width:48px;text-align:center}.comic{flex:1;position:relative;background:#050508;display:grid;grid-template-columns:1fr 1fr;min-height:0}.comic svg{position:absolute;width:100%;height:100%}.comic button{z-index:1}
+input{width:100%;background:#211e30;border:0;padding:12px;border-radius:10px;margin-bottom:16px}.line{width:100%;border-bottom:1px solid #393448;padding:14px 0}
+</style>
+<main id="app"></main>
+<script>
+const app=document.querySelector('main'),books=['Glass Harbor','The Quiet Orchard','Signal 9','Moon Atlas','Southbound','Blue Shift','Ember Hill'],pages=[42,6,19,8,1,1,1],saved=new Set([0,1,3]),marks=new Set()
+let tab='Shelf',id=0,rtl=true,size=20,controls=false
+const cover=i=>`<span class="cover c${i}"><b>${books[i]}</b>${i===0?'<i></i>':''}</span>`
+const label=i=>i===1?'Chapter '+pages[i]:'Page '+pages[i]
+const grid=ids=>'<div class="grid">'+ids.map(i=>`<button onclick="details(${i})">${cover(i)}${books[i]}<small>${pages[i]>1?label(i):saved.has(i)?'Saved':'Unread'}</small></button>`).join('')+'</div>'
+function home(t=tab){
+tab=t
+app.innerHTML=`<section><div class="row"><h1>${t}</h1><button class="active" onclick="home('Library');document.querySelector('input').focus()">Search</button></div>`+
+(t==='Shelf'?`<div class="hero row"><button aria-label="Glass Harbor details" onclick="details(0)">${cover(0)}</button><div><h3>Glass Harbor</h3><small>Vol. 3 · Ch. 14</small><small>Page ${pages[0]} of 186</small><button class="primary" onclick="read(0)">Continue</button></div></div><h2>Reading</h2>${grid([1,2,3])}<h2>Recently added</h2>${grid([4,5,6])}`:t==='Library'?`<input type="search" aria-label="Find a title" placeholder="Find a title" oninput="filterBooks(this.value)"><div id="results">${grid(books.map((_,i)=>i))}</div>`:'<small>Available offline</small><br>'+(saved.size?grid([...saved]):'Save a book from the Library to read it here.'))+
+`</section><footer>${['Shelf','Library','Saved'].map(x=>`<button class="${x===t?'active':'muted'}" onclick="home('${x}')">${x}</button>`).join('')}</footer>`
+}
+function filterBooks(q){const ids=books.map((_,i)=>i).filter(i=>books[i].toLowerCase().includes(q.toLowerCase()));document.querySelector('#results').innerHTML=ids.length?grid(ids):'No matching titles'}
+function details(i){
+app.innerHTML=`<header><button onclick="home()">‹ ${tab}</button><button class="mark" onclick="saved.has(${i})?saved.delete(${i}):saved.add(${i});details(${i})">${saved.has(i)?'Remove download':'Save offline'}</button></header><section><br><div class="hero row"><div style="width:43%">${cover(i)}</div><div><h3>${books[i]}</h3><small>${i===1?'Iris Vale · EPUB':'Ren Sato · CBZ'}</small><small>${label(i)}</small><button class="primary" onclick="read(${i})">${pages[i]===1?'Start':'Continue'}</button></div></div><h2>Contents</h2>${[0,1,2,3,4,5,6,7].map(n=>{let p=i===1?n+1:1+14*n;return `<button class="line" onclick="pages[${i}]=${p};read(${i})">${i===1?'Chapter '+p:'Page '+p}</button>`}).join('')}</section>`
+}
+function read(i){id=i;controls=false;draw()}
+function turn(d){pages[id]=Math.max(1,Math.min(id===1?12:186,pages[id]+d));draw()}
+function draw(){
+let p=pages[id],novel=id===1,key=id+'-'+p,flip=rtl?-1:1
+app.innerHTML=`<header><button onclick="home()">‹ Back</button><strong>${books[id]}</strong><button class="mark" onclick="marks.has('${key}')?marks.delete('${key}'):marks.add('${key}');draw()">${marks.has(key)?'Marked ✓':'Bookmark'}</button></header>`+
+(novel?`<article class="paper" style="--size:${size}px"><em>Chapter ${p}</em><h2>${p%2?'Night rain':'The pear tree'}</h2><p>${p%2?'It rained so quietly that June slept through the whole affair. By morning the paths had gone.':'At the far end of the orchard, where the stone wall turned to follow the river, a pear tree had begun to flower in November.'}</p><p>June took her notebook from the pocket of her coat. There were three names on the first page, written in a hand she almost recognized.</p><p>She read the last one aloud. Somewhere in the high branches a latch clicked open.</p><div class="row"><button onclick="turn(-1)" ${p===1?'disabled':''}>‹ Previous</button><button onclick="turn(1)" ${p===12?'disabled':''}>Next ›</button></div></article>`:
+`<div class="comic"><svg viewBox="0 0 360 550" aria-label="Illustrated sample page ${p}"><defs><pattern id="dots" width="4" height="4" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1"/></pattern></defs><rect width="360" height="550" fill="white"/><rect x="10" y="10" width="340" height="300" fill="url(#dots)"/><circle cx="${60+p*17%235}" cy="147" r="58" fill="white"/><path d="M10 110L120 238 228 198 350 70V310H10Z"/><path fill="white" d="M125 310L215 228 251 227 298 310Z"/><path d="M182 285L250 269 247 249 253 268 272 268 261 284Z"/><rect x="10" y="318" width="142" height="222"/><rect x="160" y="318" width="190" height="222" fill="url(#dots)"/><path d="M160 540L228 425 247 412 266 423 350 540Z"/><circle cx="247" cy="406" r="22"/><ellipse cx="80" cy="397" rx="56" ry="64" fill="white"/><text x="80" y="402" text-anchor="middle" font-family="Georgia" font-style="italic">${p%2?'At last.':'Land?'}</text></svg><button aria-label="${rtl?'Next':'Previous'}" onclick="turn(${-flip})"></button><button aria-label="${rtl?'Previous':'Next'}" onclick="turn(${flip})"></button></div>`)+
+`<div class="sheet">${!controls?'':novel?`<div class="row"><button onclick="size=Math.max(16,size-2);draw()">A−</button>${size} px<button onclick="size=Math.min(36,size+2);draw()">A+</button></div>`:`<div class="row">Direction<button class="active" onclick="rtl=!rtl;draw()">${rtl?'Right to left':'Left to right'} ⇄</button></div>`}</div><footer><button onclick="details(${id})">Contents</button><small>${label(id)}</small><button class="active" onclick="controls=!controls;draw()">${novel?'Aa':'Display'}</button></footer>`
+}
+home()
+</script></html>

@@ -1,0 +1,54 @@
+name: ProtonRead
+options:
+  deploymentTarget:
+    iOS: "17.0"
+targets:
+  ProtonRead:
+    type: application
+    platform: iOS
+    sources:
+      - path: ProtonRead
+      - path: build/generated/ReadBridge.swift
+      # Shared with the Android client rather than copied: Inter and its licence.
+      - path: ../android/app/src/main/res/font/inter_regular.ttf
+        buildPhase: resources
+      - path: ../android/app/src/main/res/font/inter_semibold.ttf
+        buildPhase: resources
+      - path: ../android/app/src/main/res/font/inter_display_bold.ttf
+        buildPhase: resources
+      - path: ../android/app/src/main/assets/licenses/Inter-OFL.txt
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.narl.protonread
+        MARKETING_VERSION: 0.1.0
+        CURRENT_PROJECT_VERSION: 1
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SWIFT_OBJC_BRIDGING_HEADER: build/generated/ReadBridgeFFI.h
+        "LIBRARY_SEARCH_PATHS[sdk=iphoneos*]": $(PROJECT_DIR)/../target/aarch64-apple-ios/release
+        "LIBRARY_SEARCH_PATHS[sdk=iphonesimulator*]": $(PROJECT_DIR)/../target/aarch64-apple-ios-sim/release
+        OTHER_LDFLAGS: -lread_bridge
+    info:
+      path: ProtonRead/Info.plist
+      properties:
+        CFBundleDisplayName: Proton Read
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSRequiresIPhoneOS: true
+        UILaunchScreen: {}
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        UIAppFonts:
+          - inter_regular.ttf
+          - inter_semibold.ttf
+          - inter_display_bold.ttf
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight

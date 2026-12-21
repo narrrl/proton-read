@@ -1,0 +1,13 @@
+[workspace]
+members = ["crates/read-core", "crates/read-local", "crates/read-app", "crates/read-bridge", "crates/read-drive"]
+resolver = "3"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.96"
+
+[workspace.dependencies]
+anyhow = "1"
+serde = { version = "1", features = ["derive"] }
+zip = { version = "9.9", default-features = false, features = ["deflate-flate2-zlib-rs"] }

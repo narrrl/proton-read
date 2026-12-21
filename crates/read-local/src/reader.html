@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Proton Read</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;color:#f4f2fa;background:#100e17;font:16px/1.45 Inter,system-ui,sans-serif}
+button,input,select{background:#211c30;color:inherit;font:inherit;min-height:44px;border:0;border-radius:12px;padding:8px 14px;cursor:pointer}
+button:hover,select:hover{background:#362d50}
+:focus-visible{outline:3px solid #bba8ff;outline-offset:2px}
+h1{font-size:clamp(28px,5vw,46px);letter-spacing:-.04em;margin:8px 0;overflow-wrap:anywhere;line-height:1.12}
+p,small{color:#b4aec6;margin:6px 0}
+main{width:min(100%,850px);padding:20px;margin:auto}
+header,nav,footer,.row{display:flex;align-items:center;gap:8px}
+header{margin-bottom:26px;font-weight:650}
+header:before{content:'';background:#d69b77;width:16px;height:24px;clip-path:polygon(0 0,100% 0,100% 100%,50% 76%,0 100%)}
+.hero{display:grid;grid-template-columns:clamp(105px,26vw,195px) 1fr;gap:clamp(15px,4vw,36px);align-items:center}
+.hero img{width:100%;aspect-ratio:2/3;object-fit:contain;background:#17141f;border-radius:4px 9px 9px 4px}
+#resume{margin-top:12px;background:#6d4aff;border-radius:32px;font-weight:620}
+#resume:hover{background:#5b36f2}
+nav{margin:28px 0 12px;flex-wrap:wrap}
+nav button{background:none;color:#b4aec6}
+[aria-pressed=true]{color:#e2d9ff;background:#352858}
+input{width:9em;margin-left:auto;max-width:100%}
+.row{border-bottom:1px solid #292335;padding:6px 0}
+.row button{flex:1;background:none;text-align:left;overflow-wrap:anywhere;min-width:0}
+.row button:hover{background:#211c30}
+.row small{display:block}
+.row select{max-width:45%;font-size:14px}
+.current button,.current small,#notice{color:#e5b08d}
+#reader{position:fixed;inset:0;display:grid;grid-template-rows:auto minmax(0,1fr) auto;background:#050508}
+[hidden]{display:none!important}
+footer{padding:8px 12px;background:#17141f;justify-content:space-between;font-size:14px}
+#position{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#canvas{position:relative;display:grid;place-items:center;min-height:0}
+#page{width:100%;height:100%;position:absolute;object-fit:contain}
+#canvas button{position:absolute;height:100%;width:42%;background:transparent}
+#left{left:0}#right{right:0}
+#retry{z-index:2}
+button:disabled{opacity:.42;cursor:default}
+@media(max-width:500px){main{padding:16px}button,input{padding:8px 10px}nav{gap:2px}input{width:7em}footer{gap:4px;padding:6px}}
+</style>
+<main id="library">
+<header>Proton Read</header>
+<div class="hero"><img id="cover" alt=""><div><h1 id="title">Opening library…</h1>
+<p id="summary"></p><button id="resume" hidden>Start reading</button></div></div>
+<p id="notice"></p>
+<nav><button id="chapters">Chapters</button><button id="volumes">Volumes</button>
+<input id="filter" type="search" placeholder="Find number" aria-label="Filter by number or file"></nav>
+<div id="items"></div>
+</main>
+<div id="reader" hidden>
+<footer><button id="back">‹ Library</button><span id="position" aria-live="polite"></span><button id="direction"></button></footer>
+<div id="canvas"><img id="page" alt=""><button id="left"></button><button id="right"></button><span id="retry" hidden>Page unavailable. Return to the library or try another page.</span></div>
+<footer><button id="previous">Previous</button><span id="count"></span><button id="next">Next</button></footer>
+</div>
+<script>
+const $=id=>document.getElementById(id)
+const node=(tag,text)=>{const e=document.createElement(tag);e.textContent=text;return e}
+async function start(){
+ const {title,catalog,private:ephemeral}=await (await fetch('catalog')).json()
+ const {releases,chapters,gaps,unresolved}=catalog
+ const key='proton-read:'+title
+ let last
+ try{if(!ephemeral)last=JSON.parse(localStorage.getItem(key))}catch{}
+ let rtl=last?.rtl??true, volumeMode=!chapters.length, current, page, pending
+ const source=r=>r.volume!=null?'Volume '+r.volume:'Individual'
+ const spans=releases.map(()=>[])
+ chapters.forEach((c,i)=>c.versions.forEach(v=>spans[v.release].push({...v,i})))
+ const whole=release=>({release,start:0,end:releases[release].pages.length,i:-1})
+ const at=(release,p)=>spans[release].find(v=>v.start<=p&&p<v.end)??whole(release)
+ const name=v=>v.i<0?releases[v.release].file:'Chapter '+chapters[v.i].number
+ const first=chapters.length?{...chapters[0].versions[0],i:0}:whole(0)
+ $('title').textContent=title
+ const count=(n,label)=>n+' '+label+(n===1?'':'s')
+ $('summary').textContent=[count(chapters.length,'chapter'),count(releases.filter(r=>r.volume!=null).length,'volume'),count(releases.length,'file')].join(' · ')
+ $('cover').src=first.release+'/0'
+ $('notice').textContent=[gaps.length?'Missing chapters: '+gaps.map(([a,b])=>a===b?a:a+'–'+b).join(', '):'',unresolved.length?unresolved.length+' unassigned files. Review in Volumes.':''].filter(Boolean).join(' ')
+ let saved=releases.findIndex(r=>r.file===last?.file)
+ let offset=releases[saved]?.pages.findIndex(p=>p.name===last?.page)??-1
+ if(offset>=0){current=at(saved,offset);page=offset}
+ function list(){
+  $('chapters').setAttribute('aria-pressed',!volumeMode)
+  $('volumes').setAttribute('aria-pressed',volumeMode)
+  $('resume').hidden=false
+  $('resume').textContent=current?'Continue · '+name(current):'Start reading'
+  $('items').replaceChildren()
+  function row(label,sub,versions){
+   if(![label,sub,...versions.map(v=>releases[v.release].file)].join(' ').toLowerCase().includes($('filter').value.toLowerCase()))return
+   let active=versions.find(v=>v.release===current?.release&&v.start<=page&&page<v.end)
+   const div=node('div',''),button=node('button',label)
+   div.className='row'+(active?' current':'')
+   button.append(node('small',sub+(active?' · Reading':'')))
+   div.append(button)
+   let choice=active??versions[0]
+   if(versions.length>1){
+    const select=node('select','')
+    select.setAttribute('aria-label','Version for '+label)
+    versions.forEach(v=>select.append(node('option',releases[v.release].file)))
+    select.selectedIndex=versions.indexOf(choice)
+    select.onchange=()=>choice=versions[select.selectedIndex]
+    div.append(select)
+   }
+   button.onclick=()=>openPage(choice.release,active===choice?page:choice.start)
+   $('items').append(div)
+  }
+  if(volumeMode) releases.forEach((r,j)=>{
+   const a=spans[j]
+   row(r.volume!=null?source(r):r.file,(a.length?name(a[0])+(a.length>1?' – '+name(a.at(-1)):''):'Unassigned')+' · '+r.pages.length+' images',[whole(j)])
+  })
+  else chapters.forEach(c=>row('Chapter '+c.number,c.versions.length>1?c.versions.length+' versions':source(releases[c.versions[0].release]),c.versions))
+  if(!$('items').children.length)$('items').append(node('p','No matches'))
+ }
+ function adjacent(step){
+  const v=pending??current,p=v.page??page
+  if(p+step>=v.start&&p+step<v.end)return [v.release,p+step]
+  if(v.i<0)return null
+  const next=chapters[v.i+step]
+  if(!next)return null
+  const here=parseFloat(chapters[v.i].number),there=parseFloat(next.number)
+  if(gaps.some(([a,b])=>Math.min(here,there)<a&&Math.max(here,there)>b))return null
+  const span=next.versions.find(s=>s.release===v.release)??next.versions[0]
+  return [span.release,step===1?span.start:span.end-1]
+ }
+ function turn(step){
+  const target=adjacent(step)
+  if(target)openPage(...target)
+ }
+ function controls(){
+  $('direction').textContent=rtl?'RTL':'LTR'
+  $('direction').ariaLabel=rtl?'Right to left. Switch direction':'Left to right. Switch direction'
+  $('left').ariaLabel=rtl?'Next page':'Previous page'
+  $('right').ariaLabel=rtl?'Previous page':'Next page'
+  $('previous').disabled=!adjacent(-1)
+  $('next').disabled=!adjacent(1)
+  const v=pending??current
+  if($('next').disabled && v.i>=0 && v.i<chapters.length-1)$('count').textContent='Gap ahead'
+ }
+ function remember(){
+  if(!current||ephemeral)return
+  const r=releases[current.release]
+  try{localStorage.setItem(key,JSON.stringify({file:r.file,page:r.pages[page].name,rtl}))}catch{}
+ }
+ function openPage(release,p){
+  const v=at(release,p)
+  const target=pending={...v,page:p}
+  $('library').hidden=true
+  if($('reader').hidden)$('page').hidden=true
+  $('reader').hidden=false
+  $('position').textContent=name(v)
+  $('count').textContent=(p-v.start+1)+' / '+(v.end-v.start)
+  $('retry').hidden=true
+  controls()
+  const img=new Image()
+  img.id='page'
+  img.alt=name(v)+', image '+(p-v.start+1)
+  img.onload=()=>{
+   if(target!==pending)return
+   $('page').replaceWith(img)
+   current=v;page=p;pending=null
+   remember()
+  }
+  img.onerror=()=>{if(target===pending){$('retry').hidden=false;$('page').hidden=true}}
+  img.src=release+'/'+p
+ }
+ $('resume').onclick=()=>current?openPage(current.release,page):openPage(first.release,first.start)
+ $('direction').onclick=()=>{rtl=!rtl;controls();remember()}
+ $('previous').onclick=()=>turn(-1)
+ $('next').onclick=()=>turn(1)
+ $('left').onclick=()=>turn(rtl?1:-1)
+ $('right').onclick=()=>turn(rtl?-1:1)
+ $('back').onclick=()=>{pending=null;$('reader').hidden=true;$('library').hidden=false;list()}
+ $('chapters').onclick=()=>{volumeMode=false;list()}
+ $('volumes').onclick=()=>{volumeMode=true;list()}
+ $('filter').oninput=list
+ document.onkeydown=e=>{
+  if($('reader').hidden)return
+  if(e.key==='Escape')$('back').click()
+  if(e.key==='ArrowRight')$('right').click()
+  if(e.key==='ArrowLeft')$('left').click()
+ }
+ list()
+}
+start().catch(()=>{$('title').textContent='Unable to load library'})
+</script>
+</html>
