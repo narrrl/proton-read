@@ -17,8 +17,12 @@ android_libs() {
 }
 ios_project() {
   generate swift ios/build/generated
+  # Only the static library: Xcode links it into the app, and linking the
+  # cdylib for iOS fails. The deployment target matches ios/project.yml, so
+  # C dependencies (aws-lc, SQLite) are built against the same SDK floor.
   for target in "$@"; do
-    cargo build --locked -p read-bridge --release --target "$target"
+    IPHONEOS_DEPLOYMENT_TARGET=17.0 cargo rustc --locked -p read-bridge --lib --release \
+      --target "$target" --crate-type staticlib
   done
   (cd ios && xcodegen generate)
 }
