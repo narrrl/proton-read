@@ -2471,7 +2471,7 @@ dependencies = [
 
 [[package]]
 name = "read-app"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "proton-base-rs",
@@ -2483,7 +2483,7 @@ dependencies = [
 
 [[package]]
 name = "read-bridge"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "jni",
@@ -2496,7 +2496,7 @@ dependencies = [
 
 [[package]]
 name = "read-core"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "regex",
@@ -2506,7 +2506,7 @@ dependencies = [
 
 [[package]]
 name = "read-drive"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -2529,7 +2529,7 @@ dependencies = [
 
 [[package]]
 name = "read-local"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "proton-drive-rs",
