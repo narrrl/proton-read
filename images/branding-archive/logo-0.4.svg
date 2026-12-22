@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" data-app="read" role="img" aria-labelledby="read-title read-desc">
+<title id="read-title">Proton Read</title>
+<desc id="read-desc">Frontal violet and pink open book with lilac and pink page edges and a copper bookmark ribbon, on a shallow metallic copper backing.</desc>
+<defs>
+  <linearGradient id="read-face" x1="36" y1="212" x2="220" y2="54" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#6240DA"/><stop offset=".52" stop-color="#8056EF"/><stop offset="1" stop-color="#D58BDF"/>
+  </linearGradient>
+  <linearGradient id="read-copper" x1="32" y1="32" x2="232" y2="224" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#703E30"/><stop offset=".16" stop-color="#B47456"/>
+    <stop offset=".28" stop-color="#E6B296"/><stop offset=".32" stop-color="#F8D8C3"/>
+    <stop offset=".37" stop-color="#BB7C5A"/><stop offset=".56" stop-color="#8A4D36"/>
+    <stop offset=".69" stop-color="#D69B77"/><stop offset=".75" stop-color="#F2C9AA"/>
+    <stop offset=".81" stop-color="#B87956"/><stop offset="1" stop-color="#713F30"/>
+  </linearGradient>
+  <linearGradient id="read-ribbon" x1="170" y1="52" x2="204" y2="132" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#8D513A"/><stop offset=".33" stop-color="#DDA581"/>
+    <stop offset=".47" stop-color="#F7D8B8"/><stop offset=".53" stop-color="#D69B74"/>
+    <stop offset="1" stop-color="#925439"/>
+  </linearGradient>
+  <linearGradient id="read-mountain" x1="40" y1="150" x2="124" y2="210" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#D9C9FA"/><stop offset="1" stop-color="#A582E9"/>
+  </linearGradient>
+  <linearGradient id="read-far-mountain" x1="132" y1="150" x2="220" y2="210" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#E8B4EB"/><stop offset="1" stop-color="#BB7BD7"/>
+  </linearGradient>
+</defs>
+<!-- Canonical vector artwork; regenerate platform assets with scripts/render-branding.py. -->
+<g id="mark">
+<path d="M124.1 61.9C100.8 45.4 69.8 40.7 48.5 45.4C42.6 46.6 38.8 51.3 38.8 58.4V191.7C38.8 198.8 42.6 203.5 48.5 203.5C69.8 201.2 100.8 205.9 124.1 222.4Z" fill="url(#read-copper)" transform="translate(6 -6)" stroke="#7D4936" stroke-width=".8" stroke-linejoin="round"/>
+<path d="M131.9 61.9C155.2 45.4 186.2 40.7 207.5 45.4C213.4 46.6 217.2 51.3 217.2 58.4V191.7C217.2 198.8 213.4 203.5 207.5 203.5C186.2 201.2 155.2 205.9 131.9 222.4Z" fill="url(#read-copper)" transform="translate(6 -6)" stroke="#7D4936" stroke-width=".8" stroke-linejoin="round"/>
+<path d="M124.1 61.9C100.8 45.4 69.8 40.7 48.5 45.4C42.6 46.6 38.8 51.3 38.8 58.4V191.7C38.8 198.8 42.6 203.5 48.5 203.5C69.8 201.2 100.8 205.9 124.1 222.4Z" fill="url(#read-face)"/>
+<path d="M131.9 61.9C155.2 45.4 186.2 40.7 207.5 45.4C213.4 46.6 217.2 51.3 217.2 58.4V191.7C217.2 198.8 213.4 203.5 207.5 203.5C186.2 201.2 155.2 205.9 131.9 222.4Z" fill="url(#read-face)"/>
+<!-- The page edges are cut to each page in their own paths, not with a clip-path: QtSvg ignores clip-path. -->
+<path d="M38.8 161C65.9 151.6 98.9 161 124.1 182.3V222.4C100.8 205.9 69.8 201.2 48.5 203.5C42.6 203.5 38.8 198.8 38.8 191.7Z" fill="url(#read-mountain)"/>
+<path d="M131.9 175.2C157.1 156.3 188.1 149.2 217.2 156.3V191.7C217.2 198.8 213.4 203.5 207.5 203.5C186.2 201.2 155.2 205.9 131.9 222.4Z" fill="url(#read-far-mountain)"/>
+<path d="M39.7 177.6C67.9 168.1 98.9 177.6 123.2 198.8" fill="none" stroke="#F1E8FF" stroke-opacity=".6" stroke-width="1.5" stroke-linecap="round"/>
+<path d="M132.8 196.4C157.1 177.6 188.1 170.5 216.3 175.2" fill="none" stroke="#F1E8FF" stroke-opacity=".6" stroke-width="1.5" stroke-linecap="round"/>
+<path d="M124.1 61.9C100.8 45.4 69.8 40.7 48.5 45.4C42.6 46.6 38.8 51.3 38.8 58.4V191.7C38.8 198.8 42.6 203.5 48.5 203.5C69.8 201.2 100.8 205.9 124.1 222.4Z" fill="none" stroke="#5936B7" stroke-width=".9" stroke-linejoin="round"/>
+<path d="M131.9 61.9C155.2 45.4 186.2 40.7 207.5 45.4C213.4 46.6 217.2 51.3 217.2 58.4V191.7C217.2 198.8 213.4 203.5 207.5 203.5C186.2 201.2 155.2 205.9 131.9 222.4Z" fill="none" stroke="#5936B7" stroke-width=".9" stroke-linejoin="round"/>
+<path d="M42.6 71.4V58.4C42.6 52.5 45.5 50.1 49.4 50.1C70.8 45.4 99.9 50.1 121.2 65.5" fill="none" stroke="#F3DDF9" stroke-opacity=".55" stroke-width="1.5" stroke-linecap="round"/>
+<path d="M134.8 65.5C156.1 50.1 185.2 45.4 206.6 50.1C210.4 50.1 213.4 52.5 213.4 58.4" fill="none" stroke="#F3DDF9" stroke-opacity=".55" stroke-width="1.5" stroke-linecap="round"/>
+<path d="M181.3 44.2H198.8V135.1L190.1 124.5L181.3 135.1Z" fill="#693D40" opacity=".2" transform="translate(1 2)"/>
+<path d="M180.4 41.9H197.8V132.7L189.1 122.1L180.4 132.7Z" fill="url(#read-ribbon)" stroke="#9A6045" stroke-width=".8" stroke-linejoin="round"/>
+<path d="M184.3 47.8V116.2" fill="none" stroke="#FFE6CD" stroke-opacity=".8" stroke-width="1" stroke-linecap="round"/>
+</g>
+</svg>

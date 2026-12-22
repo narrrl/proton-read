@@ -487,7 +487,7 @@ impl Sync {
             (changed, entries)
         };
         let same = lock(&self.written).as_ref() == Some(&entries);
-        if !entries.is_empty() && !(same && mine.is_some()) {
+        if !(entries.is_empty() || same && mine.is_some()) {
             let bytes = serde_json::to_vec(&SyncFile {
                 version: VERSION,
                 entries: entries.clone(),

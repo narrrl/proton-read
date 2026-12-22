@@ -301,7 +301,8 @@ internal class ShelfModel(private val app: Application) : AndroidViewModel(app) 
             val named = withContext(Dispatchers.IO) { uris.mapNotNull { uri -> nameOf(uri)?.let { uri to it } } }
             val files = named.filter { isReadable(it.second) }
             if (files.isEmpty()) {
-                error = "Proton Read opens CBZ, ZIP and PDF files."
+                error = if (named.isEmpty()) "Could not read this file. Share it with Proton Read from the other app."
+                    else "Proton Read opens CBZ, ZIP and PDF files."
                 return@launch
             }
             if (files.size < uris.size) say("Left out ${uris.size - files.size} files that are not CBZ, ZIP or PDF")

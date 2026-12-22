@@ -10,6 +10,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Sort
@@ -94,10 +95,15 @@ internal fun LibraryScreen(model: ShelfModel) {
         PullToRefreshBox(model.refreshing, model::rescan, Modifier.fillMaxSize()) { when {
             !model.loaded -> LazyVerticalGrid(GridCells.Adaptive(116.dp), contentPadding = PaddingValues(16.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)) { items(6) { SkeletonTile() } }
-            shown.isEmpty() && filtered -> EmptyState("Nothing matches", "Try another search or clear the filters.") {
+            shown.isEmpty() && filtered -> EmptyState(
+                "Nothing matches", "Try another search or clear the filters.", Modifier.verticalScroll(rememberScrollState()),
+            ) {
                 OutlinedButton({ model.query = ""; model.progress = Progress.All; model.source = "" }) { Text("Clear filters") }
             }
-            shown.isEmpty() -> EmptyState("Your library is empty", "Add a Drive folder, a share link or files from the Shelf.")
+            shown.isEmpty() -> EmptyState(
+                "Your library is empty", "Add a Drive folder, a share link or files from the Shelf.",
+                Modifier.verticalScroll(rememberScrollState()),
+            )
             list -> LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
                 items(shown, key = { it.key }) { t -> ListRow(model, t) }
             }

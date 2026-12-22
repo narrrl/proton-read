@@ -235,3 +235,19 @@ fn a_library_from_0_4_keeps_its_place_and_bookmarks() {
     assert_eq!((s.resume.page, s.rtl, s.added), (1, false, 1));
     assert_eq!(lib.bookmarks(&s).unwrap(), [s.resume]);
 }
+
+/// Android forbids apps to link files. Another file system refuses the same call.
+#[cfg(target_os = "linux")]
+#[test]
+fn an_import_copies_where_links_are_refused() {
+    let library = tempfile::tempdir().unwrap();
+    let elsewhere = tempfile::tempdir_in("/dev/shm").unwrap();
+    let probe = elsewhere.path().join("probe");
+    std::fs::write(&probe, b"").unwrap();
+    assert!(std::fs::hard_link(&probe, library.path().join("probe")).is_err());
+
+    let mut lib = Library::open(library.path()).unwrap();
+    import(&mut lib, elsewhere.path(), "Harbor v01.cbz", &["01.jpg"]);
+    let session = lib.session("Harbor").unwrap();
+    assert_eq!(session.read(session.resume).unwrap(), b"01.jpg");
+}

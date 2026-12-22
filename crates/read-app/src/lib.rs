@@ -246,10 +246,9 @@ impl Library {
         if dest.exists() {
             fs::remove_file(&dest)?
         }
-        fs::hard_link(staged, &dest)?;
-        if let Err(e) = tx.commit() {
+        if let Err(e) = keep(staged, &dest).and_then(|()| Ok(tx.commit()?)) {
             let _ = fs::remove_file(dest);
-            return Err(e.into());
+            return Err(e);
         }
         Ok(())
     }
@@ -549,4 +548,13 @@ impl Session {
             page: if forward { v.start } else { v.end - 1 },
         })
     }
+}
+
+/// Put a second name on the staged file, which costs nothing. Android forbids
+/// apps to link, and other file systems cannot, so copy there.
+fn keep(staged: &Path, dest: &Path) -> Result<()> {
+    if fs::hard_link(staged, dest).is_err() {
+        fs::copy(staged, dest)?;
+    }
+    Ok(())
 }
