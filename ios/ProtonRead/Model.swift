@@ -1,5 +1,6 @@
 import SwiftUI
-import ImageIO
+import Network
+import UIKit
 
 let localSource = "local"
 
@@ -22,6 +23,12 @@ struct Title: Identifiable, Hashable {
     let added: Int64
     let resumeLabel: String
     let percent: Int
+    var finished = false
+    /// Files with an offline copy.
+    var saved = 0
+    var reading: Bool { started && !finished }
+    var offline: Bool { local || saved > 0 }
+    var caption: String { finished ? "Finished" : started ? resumeLabel : detail }
 }
 
 struct Shelves {
@@ -31,10 +38,10 @@ struct Shelves {
 
     /// The current book, the others in progress, then everything unread, newest first.
     init(_ titles: [Title]) {
-        let started = titles.filter(\.started).sorted { $0.updated > $1.updated }
+        let started = titles.filter(\.reading).sorted { $0.updated > $1.updated }
         hero = started.first
         reading = Array(started.dropFirst())
-        recent = titles.filter { !$0.started }.sorted { $0.added > $1.added }
+        recent = titles.filter { !$0.started && !$0.finished }.sorted { $0.added > $1.added }
     }
 }
 
@@ -44,7 +51,7 @@ enum SortOrder: String, CaseIterable, Identifiable {
 }
 
 enum ProgressFilter: String, CaseIterable, Identifiable {
-    case all = "All", reading = "Reading", unread = "Unread"
+    case all = "All", reading = "Reading", unread = "Unread", finished = "Finished", offline = "Offline"
     var id: String { rawValue }
 }
 
@@ -55,8 +62,10 @@ func filterTitles(_ titles: [Title], query: String, progress: ProgressFilter, so
         guard source.isEmpty || t.source == source else { return false }
         let state = switch progress {
         case .all: true
-        case .reading: t.started
-        case .unread: !t.started
+        case .reading: t.reading
+        case .unread: !t.started && !t.finished
+        case .finished: t.finished
+        case .offline: t.offline
         }
         return state && words.allSatisfy { t.name.lowercased().contains($0) || t.sourceName.lowercased().contains($0) }
     }
@@ -74,6 +83,8 @@ struct Rendered: Equatable {
     /// Two pages drawn side by side into [image]; the second page's place.
     var partner: Place?
     var next: Place?
+    /// Decoded and encoded bytes.
+    var cost: Int { image.bytesPerRow * image.height + frame.bytes.count }
     var wide: Bool { partner == nil && image.width > image.height }
     static func == (a: Rendered, b: Rendered) -> Bool { a.place == b.place && a.partner == b.partner && a.image === b.image }
 }
@@ -95,6 +106,19 @@ struct Catalog {
     let sources: [SourceRow]
     let username: String
     let problem: String?
+    /// When this device last synced, 0 if not yet, nil while sync is off.
+    var synced: Int64?
+}
+
+/// A PDF in Drive that has to be saved before [place] can be shown.
+struct Gate: Equatable {
+    let place: Place
+    let rtl: Bool
+}
+
+/// Files chosen in the picker or handed over by another app, waiting for a series name.
+struct Incoming {
+    let files: [URL]
 }
 
 enum AppError: LocalizedError {
@@ -111,199 +135,6 @@ struct Toast: Identifiable {
     var perform: (() -> Void)?
 }
 
-// Keep archive access, imports and image downsampling off the main actor.
-actor LibraryWorker {
-    private var shelf: Bookshelf?
-    private var reader: Reader?
-    /// The Drive catalogs, sign-in and AniList metadata. Nil only if its database failed to open.
-    private var drive: Drive?
-    /// The open title's catalog id when it comes from Drive; nil for a local title.
-    private var remote: String?
-
-    private func cloud() throws -> Drive {
-        guard let drive else { throw AppError.message("Proton Drive is unavailable on this device.") }
-        return drive
-    }
-
-    func load() throws -> [Title] {
-        let manager = FileManager.default
-        var root = try manager.url(for: .applicationSupportDirectory, in: .userDomainMask,
-                                   appropriateFor: nil, create: true).appendingPathComponent("Library")
-        try manager.createDirectory(at: root, withIntermediateDirectories: true)
-        var values = URLResourceValues()
-        values.isExcludedFromBackup = true
-        try root.setResourceValues(values)
-        shelf = try Bookshelf(directory: root.path)
-        drive = try? Drive(path: root.appendingPathComponent("catalogs.sqlite3").path,
-                           store: KeychainSecretStore())
-        return try titles().titles
-    }
-
-    /// Every local series, then the series of every Drive source.
-    func titles() throws -> Catalog {
-        guard let shelf else { return Catalog(titles: [], sources: [], username: "", problem: nil) }
-        var all: [Title] = try shelf.series().compactMap { name in
-            guard let e = try? shelf.preview(series: name) else { return nil }
-            return Title(key: localSource + ":" + name, name: name, source: localSource, sourceName: "On this device",
-                         detail: e.detail, started: e.started, updated: e.updated, added: e.added,
-                         resumeLabel: e.resumeLabel, percent: Int(e.percent))
-        }
-        guard let drive else { return Catalog(titles: all, sources: [], username: "", problem: nil) }
-        do {
-            let sources = try drive.sources()
-            let names = Dictionary(sources.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a })
-            all += try drive.titles().map { t in
-                Title(key: "remote:" + t.id, name: t.name, source: t.source, sourceName: names[t.source] ?? "",
-                      detail: t.detail, started: t.started, updated: t.updated, added: 0,
-                      resumeLabel: t.started ? t.detail : "", percent: Int(t.percent))
-            }
-            return Catalog(titles: all, sources: sources, username: try drive.username(), problem: nil)
-        } catch {
-            return Catalog(titles: all, sources: [], username: "",
-                           problem: "Drive unavailable. " + error.localizedDescription)
-        }
-    }
-
-    func cover(_ title: Title) -> CGImage? {
-        if let remote = title.remoteId {
-            guard let bytes = try? drive?.cover(id: remote), !bytes.isEmpty else { return nil }
-            return try? decode(bytes, limit: 640)
-        }
-        if let drive, let bytes = try? drive.cover(id: title.key), !bytes.isEmpty,
-           let image = try? decode(bytes, limit: 640) { return image }
-        guard let entry = try? shelf?.preview(series: title.name) else { return nil }
-        return try? decode(entry.cover, limit: 640)
-    }
-
-    func lookup(_ query: String) throws -> [MangaMatch] { try cloud().search(query: query) }
-
-    func choose(_ key: String, _ match: MangaMatch?) throws { try cloud().choose(id: key, selection: match) }
-
-    // Drive sources and the account.
-
-    func login(user: String, password: String, answer: String) throws -> String {
-        let drive = try cloud()
-        // A fresh password starts a new attempt; an answer continues the pending one.
-        if !password.isEmpty { try drive.cancel() }
-        return try drive.login(user: user, password: password, answer: answer)
-    }
-
-    func cancelLogin() { try? drive?.cancel() }
-
-    func folders(_ parent: String) throws -> [SourceRow] { try cloud().folders(parent: parent) }
-
-    /// Add, rescan or remove a source, or sign out; [change] runs against the catalogs.
-    func change(_ change: (Drive) throws -> Void) throws { try change(try cloud()) }
-
-    func add(_ urls: [URL], to title: String, progress: @MainActor @Sendable (Int) -> Void) async throws -> [String] {
-        guard let shelf else { throw CocoaError(.fileReadUnknown) }
-        var failures: [String] = []
-        for (i, url) in urls.enumerated() {
-            await progress(i)
-            let scoped = url.startAccessingSecurityScopedResource()
-            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-            let copy = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-            defer { try? FileManager.default.removeItem(at: copy) }
-            do {
-                try FileManager.default.copyItem(at: url, to: copy)
-                try shelf.importCopy(series: title, filename: url.lastPathComponent, staged: copy.path)
-            } catch { failures.append(url.lastPathComponent + " · " + error.localizedDescription) }
-        }
-        return failures
-    }
-
-    func remove(_ title: String) throws {
-        guard let shelf else { throw CocoaError(.fileReadUnknown) }
-        try shelf.removeSeries(series: title)
-        try? choose(localSource + ":" + title, nil)
-        reader = nil
-    }
-
-    func bookmark(_ place: Place, enabled: Bool) throws -> [Item] {
-        if let remote { return try cloud().setBookmark(id: remote, place: place, enabled: enabled) }
-        guard let reader else { throw CocoaError(.fileReadUnknown) }
-        return try reader.setBookmark(place: place, enabled: enabled)
-    }
-
-    /// Open a title for its details and the reader: its book, bookmarks, Drive notes and AniList match.
-    func open(_ title: Title) throws -> Opened {
-        if let id = title.remoteId {
-            let drive = try cloud()
-            let book = try drive.book(id: id)
-            let marks = try drive.bookmarks(id: id)
-            reader = nil
-            remote = id
-            return Opened(book: book, marks: marks, info: (try? drive.info(id: id)) ?? "",
-                          match: try? drive.matching(id: id))
-        }
-        guard let shelf else { throw CocoaError(.fileReadUnknown) }
-        let session = try shelf.open(series: title.name)
-        reader = session
-        remote = nil
-        return Opened(book: session.book(), marks: try session.bookmarks(), info: "",
-                      match: try? drive?.matching(id: title.key))
-    }
-
-    func book() -> Book? {
-        if let remote { return try? drive?.book(id: remote) }
-        return reader?.book()
-    }
-
-    /// The page at [place], and where it really is: Drive may move a place whose file changed.
-    private func frameAt(_ place: Place) throws -> (Frame, Place) {
-        if let remote {
-            let shown = try cloud().frame(id: remote, place: place)
-            return (shown.frame, shown.actual)
-        }
-        guard let reader else { throw CocoaError(.fileReadUnknown) }
-        return (try reader.frame(place: place), place)
-    }
-
-    func render(_ place: Place) throws -> Rendered {
-        let (raw, actual) = try frameAt(place)
-        var frame = raw
-        let image = try decode(frame.bytes, limit: 3072)
-        frame.bytes = Data()
-        return Rendered(frame: frame, image: image, place: actual, partner: nil, next: frame.next)
-    }
-
-    func frame(_ place: Place) throws -> (Frame, Place) {
-        let (raw, actual) = try frameAt(place)
-        var frame = raw
-        frame.bytes = Data()
-        return (frame, actual)
-    }
-
-    func remember(_ place: Place, rtl: Bool) {
-        if let remote { try? drive?.remember(id: remote, place: place, rtl: rtl) }
-        else { try? reader?.remember(place: place, rtl: rtl) }
-    }
-
-    /// A long-strip page about [width] pixels wide, however tall it is.
-    func strip(_ place: Place, width: Int) throws -> CGImage {
-        let bytes = try frameAt(place).0.bytes
-        guard let source = CGImageSourceCreateWithData(bytes as CFData, nil),
-              let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
-              let w = props[kCGImagePropertyPixelWidth] as? Int, let h = props[kCGImagePropertyPixelHeight] as? Int,
-              w > 0 else { throw CocoaError(.fileReadCorruptFile) }
-        let scale = min(1, Double(max(width, 480)) / Double(w))
-        return try decode(bytes, limit: max(1, Int(Double(max(w, h)) * scale)))
-    }
-
-    private func decode(_ data: Data, limit: Int) throws -> CGImage {
-        let options: [CFString: Any] = [
-            kCGImageSourceCreateThumbnailFromImageAlways: true,
-            kCGImageSourceCreateThumbnailWithTransform: true,
-            kCGImageSourceThumbnailMaxPixelSize: limit,
-            kCGImageSourceShouldCacheImmediately: true,
-        ]
-        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
-              let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
-        else { throw CocoaError(.fileReadCorruptFile) }
-        return image
-    }
-}
-
 /// Draw two pages side by side at the same height. Right-to-left puts the earlier page on the right.
 func spread(_ first: CGImage, _ second: CGImage, rtl: Bool) -> CGImage? {
     let height = max(first.height, second.height)
@@ -318,6 +149,14 @@ func spread(_ first: CGImage, _ second: CGImage, rtl: Bool) -> CGImage? {
     context.draw(right, in: CGRect(x: width(left), y: 0, width: width(right), height: height))
     return context.makeImage()
 }
+
+/// "1.4 GB", as storage settings show it.
+func sizeLabel(_ bytes: UInt64) -> String {
+    ByteCountFormatter.string(fromByteCount: Int64(clamping: bytes), countStyle: .file)
+}
+
+/// How old a catalog may get before the app looks for new files by itself.
+private let staleMs: Int64 = 6 * 60 * 60 * 1000
 
 enum AppTab: Hashable { case shelf, library, sources, settings }
 
@@ -363,12 +202,44 @@ final class ReadModel {
     var ending: EndCard?
     var strip = false
     var crossfade = false
+    /// Ready to slide in while the finger still moves.
+    var forwardPage: Rendered?
+    var backwardPage: Rendered?
+    var gate: Gate?
     private var spreads = false
+    /// The space a page is drawn in, in pixels.
+    private var viewport = CGSize(width: 1200, height: 2400)
     private var cache: [Place: Rendered] = [:]
     private var order: [Place] = []
+    /// Where "the last page of the file before" turned out to be.
+    private var actual: [Place: Place] = [:]
+    private final class Fetch {
+        var task: Task<Rendered, Error>!
+        /// Written on a worker queue, read on the main actor: at worst a page is fetched twice.
+        nonisolated(unsafe) var started = false
+    }
+    private var fetching: [Place: Fetch] = [:]
+    private var stripFrames: [Place: Frame] = [:]
+    private let thumbs = NSCache<NSString, CGImage>()
+
+    // Offline copies, sync and importing.
+    var downloads: [DownloadRow] = []
+    var synced: Int64?
+    var syncing = false
+    var incoming: Incoming?
+    private var watchTask: Task<Void, Never>?
+    private var downloading = false
+    private let network = NWPathMonitor()
+    private var metered = false
+
     private var loadTask: Task<Void, Never>?
     private var prefetchTask: Task<Void, Never>?
-    private var covers = NSCache<NSString, CGImage>()
+    private let covers = NSCache<NSString, CGImage>()
+
+    init() {
+        covers.totalCostLimit = 48 << 20
+        thumbs.totalCostLimit = 24 << 20
+    }
 
     var defaultRtl: Bool { UserDefaults.standard.object(forKey: "defaultRtl") as? Bool ?? true }
 
@@ -377,7 +248,7 @@ final class ReadModel {
         busy = true
         Task { @MainActor in
             defer { busy = false }
-            do { try await job() } catch { problem = error.localizedDescription }
+            do { try await job() } catch { problem = describe(error) }
         }
     }
 
@@ -392,10 +263,42 @@ final class ReadModel {
 
     func load() {
         perform {
-            self.titles = try await self.worker.load()
+            self.take(try await self.worker.load())
             self.loaded = true
-            self.refresh()
+            self.network.pathUpdateHandler = { path in
+                Task { @MainActor in self.networkChanged(metered: path.isExpensive || path.isConstrained) }
+            }
+            self.network.start(queue: .main)
+            self.watchDownloads()
+            Task { @MainActor in
+                // Look for new files quietly, but never under an open page.
+                if (try? await self.worker.change { try $0.refreshStale(ageMs: staleMs) }) == true {
+                    self.revision += 1
+                    if !self.reading { await self.reload() }
+                }
+                self.sync()
+            }
         }
+    }
+
+    /// Scan every source for changes: pull to refresh.
+    func rescan() async {
+        do {
+            let reached = try await worker.change { try $0.refreshStale(ageMs: 0) }
+            if !reached, !sources.isEmpty { problem = "Drive is out of reach. Showing what is stored here." }
+        } catch { problem = describe(error) }
+        revision += 1
+        await reload()
+        sync()
+    }
+
+    private func take(_ catalog: Catalog) {
+        titles = catalog.titles
+        sources = catalog.sources
+        username = catalog.username
+        synced = catalog.synced
+        if let problem = catalog.problem { self.problem = problem }
+        if !source.isEmpty, source != localSource, !sources.contains(where: { $0.id == source }) { source = "" }
     }
 
     /// Reload every series and Drive source.
@@ -407,20 +310,13 @@ final class ReadModel {
     }
 
     private func reload() async {
-        do {
-            let catalog = try await worker.titles()
-            titles = catalog.titles
-            sources = catalog.sources
-            username = catalog.username
-            if let problem = catalog.problem { self.problem = problem }
-            if !source.isEmpty, source != localSource, !sources.contains(where: { $0.id == source }) { source = "" }
-        } catch { problem = error.localizedDescription }
+        do { take(try await worker.titles()) } catch { problem = describe(error) }
     }
 
     func cover(_ title: Title) async -> CGImage? {
         if let hit = covers.object(forKey: title.key as NSString) { return hit }
         guard let image = await worker.cover(title) else { return nil }
-        covers.setObject(image, forKey: title.key as NSString)
+        covers.setObject(image, forKey: title.key as NSString, cost: image.bytesPerRow * image.height)
         return image
     }
 
@@ -457,7 +353,12 @@ final class ReadModel {
         prefetchTask?.cancel()
         reading = false
         page = nil
+        forwardPage = nil
+        backwardPage = nil
         ending = nil
+        gate = nil
+        loading = false
+        sync()
         Task { @MainActor in
             if let b = await worker.book() { book = b }
             if detailsTab == nil { book = nil; opened = nil; clearPages() }
@@ -468,36 +369,87 @@ final class ReadModel {
     private func clearPages() {
         loadTask?.cancel()
         prefetchTask?.cancel()
-        cache.removeAll()
-        order.removeAll()
+        dropCaches()
+        actual.removeAll()
+        stripFrames.removeAll()
+        PdfDocuments.shared.close()
         page = nil
+        forwardPage = nil
+        backwardPage = nil
         ending = nil
+        gate = nil
     }
 
-    private func pageAt(_ place: Place) async throws -> Rendered {
-        if let hit = cache[place] { return hit }
-        let shown = try await worker.render(place)
-        cache[place] = shown
-        order.append(place)
-        if shown.place != place, cache[shown.place] == nil {
-            cache[shown.place] = shown
-            order.append(shown.place)
+    /// Also when the system runs short of memory.
+    func dropCaches() {
+        cache.removeAll()
+        order.removeAll()
+        thumbs.removeAllObjects()
+    }
+
+    /// Pages are decoded for the space they are drawn in, and again when it changes.
+    func setViewport(_ size: CGSize) {
+        guard size != viewport, size.width > 0, size.height > 0 else { return }
+        viewport = size
+        cache.removeAll()
+        order.removeAll()
+        forwardPage = nil
+        backwardPage = nil
+        if !strip, let p = page { show(p.place) }
+    }
+
+    private func pageAt(_ place: Place, ahead: Bool = false) async throws -> Rendered {
+        if let hit = cache[actual[place] ?? place] { return hit }
+        // Join a prefetch that is under way. One still in line would make the
+        // reader wait for pages nobody is looking at.
+        if let running = fetching[place], ahead || running.started { return try await running.task.value }
+        let box = viewport
+        let fetch = Fetch()
+        fetch.task = Task { try await self.worker.render(place, in: box, ahead: ahead) { fetch.started = true } }
+        fetching[place] = fetch
+        defer { if fetching[place] === fetch { fetching[place] = nil } }
+        let shown = try await fetch.task.value
+        guard box == viewport else { return shown }
+        actual[place] = shown.place
+        if cache.updateValue(shown, forKey: shown.place) == nil { order.append(shown.place) }
+        var total = cache.values.reduce(0) { $0 + $1.cost }
+        while total > 160 << 20, order.count > 4 {
+            if let old = cache.removeValue(forKey: order.removeFirst()) { total -= old.cost }
         }
-        if order.count > 8 { cache.removeValue(forKey: order.removeFirst()) }
         return shown
     }
 
+    /// The page with enough pixels for a close look, or nil if it has no more.
+    func sharper(_ page: Rendered) async -> CGImage? {
+        guard page.partner == nil else { return nil }
+        return await worker.sharper(page, in: CGSize(width: viewport.width * 3, height: viewport.height * 3))
+    }
+
+    /// Previews of this file cost no download.
+    func previewsAreFree(_ release: UInt32) -> Bool {
+        (opened?.local ?? true) || download(release)?.state == "saved"
+    }
+
+    func thumb(_ place: Place, load: Bool) async -> CGImage? {
+        let key = "\(place.release)/\(place.page)" as NSString
+        if let hit = thumbs.object(forKey: key) { return hit }
+        if let hit = cache[place] { return hit.image }
+        guard load, let image = await worker.thumb(place) else { return nil }
+        thumbs.setObject(image, forKey: key, cost: image.bytesPerRow * image.height)
+        return image
+    }
+
     /// Pair a page with its neighbour: the cover and landscape pages stand alone.
-    private func paired(_ p: Rendered, rtl: Bool) async throws -> Rendered {
+    private func paired(_ p: Rendered, rtl: Bool, ahead: Bool = false) async throws -> Rendered {
         guard spreads, !strip, !p.wide, p.frame.index > 0 else { return p }
         var lead = p, other: Rendered
         if p.frame.index % 2 == 1 {
             guard let n = p.frame.next, n.release == p.place.release, n.page == p.place.page + 1 else { return p }
-            other = try await pageAt(n)
+            other = try await pageAt(n, ahead: ahead)
         } else {
             guard let b = p.frame.previous, b.release == p.place.release, b.page + 1 == p.place.page, b.page != 0
             else { return p }
-            lead = try await pageAt(b)
+            lead = try await pageAt(b, ahead: ahead)
             other = p
         }
         guard !other.wide, !lead.wide, let image = spread(lead.image, other.image, rtl: rtl) else { return p }
@@ -518,37 +470,61 @@ final class ReadModel {
         let direction = rtl ?? current.rtl
         let before = page
         ending = nil
+        gate = nil
         reading = true
         loadTask?.cancel()
+        prefetchTask?.cancel()
+        // A neighbour that is ready appears at once, in the frame its slide ends in.
+        if direction == current.rtl, !strip, let ready = [forwardPage, backwardPage].compactMap({ $0 })
+            .first(where: { $0.place == actual[place] ?? place || $0.partner == place }) {
+            loading = false
+            settle(ready, direction: direction, jump: jump, before: before)
+            return
+        }
+        loading = true
         loadTask = Task { @MainActor in
-            loading = true
             defer { if !Task.isCancelled { loading = false } }
             do {
                 let shown = try await paired(try await pageAt(place), rtl: direction)
                 guard !Task.isCancelled else { return }
-                crossfade = jump
-                page = shown
-                book?.resume = shown.place
-                book?.rtl = direction
-                book?.resumeLabel = shown.frame.label
-                await worker.remember(shown.place, rtl: direction)
-                if jump, let before, before.place != shown.place {
-                    say("Jumped to page \(shown.frame.index + 1)", action: "Back to \(before.frame.index + 1)") {
-                        self.show(before.place)
-                    }
-                }
-                prefetch()
+                settle(shown, direction: direction, jump: jump, before: before)
+            } catch ReadError.Unsaved {
+                if !Task.isCancelled { gate = Gate(place: place, rtl: direction) }
             } catch {
-                if !Task.isCancelled { problem = error.localizedDescription; if page == nil { reading = false } }
+                if !Task.isCancelled { problem = describe(error); if page == nil { reading = false } }
             }
         }
     }
 
-    private func prefetch() {
+    private func settle(_ shown: Rendered, direction: Bool, jump: Bool, before: Rendered?) {
+        crossfade = jump
+        page = shown
+        forwardPage = nil
+        backwardPage = nil
+        book?.resume = shown.place
+        book?.rtl = direction
+        book?.resumeLabel = shown.frame.label
+        Task { await worker.remember(shown.place, rtl: direction) }
+        if jump, let before, before.place != shown.place {
+            say("Jumped to page \(shown.frame.index + 1)", action: "Back to \(before.frame.index + 1)") {
+                self.show(before.place)
+            }
+        }
+        prefetch(rtl: direction)
+    }
+
+    private func prefetch(rtl: Bool) {
         prefetchTask?.cancel()
-        let ahead = [nextPlace, previousPlace].compactMap { $0 }
+        let after = nextPlace, before = previousPlace, release = page?.place.release
         prefetchTask = Task { @MainActor in
-            for place in ahead where !Task.isCancelled { _ = try? await pageAt(place) }
+            if let after, let shown = try? await paired(try await pageAt(after, ahead: true), rtl: rtl, ahead: true),
+               !Task.isCancelled {
+                if after.release == release { forwardPage = shown }
+                if let further = shown.next { Task { _ = try? await pageAt(further, ahead: true) } }
+            }
+            if let before, !Task.isCancelled,
+               let shown = try? await paired(try await pageAt(before, ahead: true), rtl: rtl, ahead: true),
+               !Task.isCancelled { backwardPage = shown }
         }
     }
 
@@ -590,18 +566,21 @@ final class ReadModel {
     }
 
     func stripImage(_ place: Place, width: Int) async -> CGImage? {
-        try? await worker.strip(place, width: width)
+        guard let (frame, image) = try? await worker.strip(place, width: width) else { return nil }
+        stripFrames[place] = frame
+        return image
     }
 
     /// The first visible strip page becomes the reading position.
     func track(_ place: Place) {
         guard let current = page, current.place != place, let rtl = book?.rtl else { return }
         Task { @MainActor in
-            guard let shown = try? await worker.frame(place) else { return }
-            let (frame, actual) = shown
-            await worker.remember(actual, rtl: rtl)
-            page = Rendered(frame: frame, image: current.image, place: actual, partner: nil, next: frame.next)
-            book?.resume = actual
+            var known = stripFrames[place]
+            if known == nil { known = (try? await worker.frame(place))?.0 }
+            guard let frame = known else { return }
+            await worker.remember(place, rtl: rtl)
+            page = Rendered(frame: frame, image: current.image, place: place, partner: nil, next: frame.next)
+            book?.resume = place
             book?.resumeLabel = frame.label
         }
     }
@@ -620,8 +599,189 @@ final class ReadModel {
             do {
                 marks = try await worker.bookmark(place, enabled: enabled)
                 say(enabled ? "Page bookmarked" : "Bookmark removed")
-            } catch { problem = error.localizedDescription }
+            } catch { problem = describe(error) }
         }
+    }
+
+    // Read marks.
+
+    /// Mark chapters or files of the open book.
+    func mark(_ item: Item, read: Bool) {
+        Task { @MainActor in
+            do { book = try await worker.mark(item.keys, read: read) } catch { problem = describe(error) }
+        }
+    }
+
+    /// Mark a whole series. Unread also forgets the place in it.
+    func markSeries(_ title: Title, read: Bool, then: @escaping () -> Void = {}) {
+        Task { @MainActor in
+            do {
+                try await worker.markSeries(title, read: read)
+                if book != nil, let fresh = await worker.book() { book = fresh }
+                await reload()
+                then()
+            } catch { problem = describe(error) }
+        }
+    }
+
+    /// From the first page, forgetting that the series was finished.
+    func readAgain() {
+        guard let title = opened else { return }
+        markSeries(title, read: false) { self.show(Place(release: 0, page: 0)) }
+    }
+
+    // Offline copies. iOS suspends the app in the background, so they download
+    // while it is open and continue where they stopped the next time.
+
+    var wifiOnly: Bool { UserDefaults.standard.object(forKey: "wifiOnly") as? Bool ?? true }
+
+    func download(_ release: UInt32) -> DownloadRow? {
+        guard let id = opened?.remoteId else { return nil }
+        return downloads.first { $0.series == id && $0.release == release }
+    }
+
+    func save(_ id: String, _ releases: [UInt32]) {
+        Task { @MainActor in
+            do { try await worker.store { try $0.save(id: id, releases: releases) } } catch { problem = describe(error) }
+            watchDownloads()
+        }
+    }
+
+    func unsave(_ id: String, _ releases: [UInt32]) {
+        Task { @MainActor in
+            do { try await worker.store { try $0.unsave(id: id, releases: releases) } } catch { problem = describe(error) }
+            watchDownloads()
+            await reload()
+        }
+    }
+
+    func pauseDownloads() {
+        Task { @MainActor in
+            do { try await worker.store { try $0.pauseDownloads() } } catch { problem = describe(error) }
+            watchDownloads()
+        }
+    }
+
+    /// Continue what was paused or failed.
+    func resumeDownloads() {
+        let waiting = Dictionary(grouping: downloads.filter { ["paused", "failed"].contains($0.state) }, by: \.series)
+        Task { @MainActor in
+            do {
+                try await worker.store { drive in
+                    for (id, rows) in waiting { try drive.save(id: id, releases: rows.map(\.release)) }
+                }
+            } catch { problem = describe(error) }
+            watchDownloads()
+        }
+    }
+
+    func setWifiOnly(_ enabled: Bool) {
+        UserDefaults.standard.set(enabled, forKey: "wifiOnly")
+        networkChanged(metered: metered)
+    }
+
+    private func networkChanged(metered: Bool) {
+        self.metered = metered
+        if metered && wifiOnly { worker.stopDownloads() } else { watchDownloads() }
+    }
+
+    /// Work on the queue and follow it while something in it moves.
+    private func watchDownloads() {
+        watchTask?.cancel()
+        watchTask = Task { @MainActor in
+            while !Task.isCancelled {
+                let before = downloads.filter { $0.state == "saved" }.count
+                downloads = (try? await worker.store { try $0.downloads() }) ?? []
+                if let g = gate, download(g.place.release)?.state == "saved" { show(g.place, rtl: g.rtl) }
+                if downloads.filter({ $0.state == "saved" }).count != before, !reading { await reload() }
+                guard downloads.contains(where: { $0.state == "queued" || $0.state == "running" }) else { return }
+                if metered && wifiOnly { return }
+                if !downloading, UIApplication.shared.applicationState != .background {
+                    downloading = true
+                    Task { @MainActor in
+                        try? await worker.download()
+                        downloading = false
+                    }
+                }
+                try? await Task.sleep(for: .milliseconds(700))
+            }
+        }
+    }
+
+    /// Finish the current block and the exchange of places before iOS suspends the app.
+    func enterBackground() {
+        worker.stopDownloads()
+        guard synced != nil, !syncing else { return }
+        var task = UIBackgroundTaskIdentifier.invalid
+        let end = {
+            if task != .invalid { UIApplication.shared.endBackgroundTask(task); task = .invalid }
+        }
+        task = UIApplication.shared.beginBackgroundTask(expirationHandler: end)
+        sync(then: end)
+    }
+
+    func enterForeground() {
+        guard loaded else { return }
+        watchDownloads()
+        sync()
+    }
+
+    // Sync.
+
+    func setSync(_ enabled: Bool) {
+        Task { @MainActor in
+            do {
+                synced = try await worker.store { try $0.setSync(enabled: enabled); return try $0.synced() }
+                if enabled { sync(quiet: false) }
+            } catch { problem = describe(error) }
+        }
+    }
+
+    /// Exchange places and marks with other devices, if sync is on.
+    func sync(quiet: Bool = true, then: @escaping () -> Void = {}) {
+        guard synced != nil, !syncing else { then(); return }
+        syncing = true
+        Task { @MainActor in
+            defer { syncing = false; then() }
+            do {
+                let changed = try await worker.change { try $0.syncNow() }
+                synced = try await worker.store { try $0.synced() }
+                guard !changed.isEmpty else { return }
+                if !reading { await reload() }
+                if let id = opened?.remoteId, changed.contains(id) { await adoptPlace(id) }
+            } catch { if !quiet { problem = describe(error) } }
+        }
+    }
+
+    /// Another device moved the open book. Never move an open page: offer it.
+    private func adoptPlace(_ id: String) async {
+        guard let fresh = await worker.book(), opened?.remoteId == id else { return }
+        if !reading { book = fresh; return }
+        guard let here = page?.place, fresh.resume != here else { return }
+        say("Another device is at \(fresh.resumeLabel)", action: "Go there") {
+            self.show(fresh.resume, rtl: fresh.rtl, jump: true)
+        }
+    }
+
+    func deleteSynced() {
+        perform {
+            try await self.worker.change { try $0.deleteSynced() }
+            self.synced = nil
+            self.say("Sync is off and its files are in Drive's trash")
+        }
+    }
+
+    // Importing.
+
+    /// Files from the picker or another app. Asks for the series they belong to.
+    func receive(_ urls: [URL]) {
+        let files = urls.filter { isReadable(filename: $0.lastPathComponent) }
+        guard !files.isEmpty else {
+            problem = "Proton Read opens CBZ, ZIP and PDF files."
+            return
+        }
+        if files.count < urls.count { say("Left out \(urls.count - files.count) files that are not CBZ, ZIP or PDF") }
+        incoming = Incoming(files: files)
     }
 
     func add(_ urls: [URL], to series: String) {
@@ -630,8 +790,16 @@ final class ReadModel {
             defer { self.importStatus = nil }
             let skipped = try await self.worker.add(urls, to: name) { i in self.importStatus = (i, urls.count) }
             if let first = skipped.first { self.problem = "Skipped \(skipped.count) of \(urls.count) files. " + first }
-            else { self.say("Imported \(urls.count) \(urls.count == 1 ? "file" : "files") into \(name)") }
             await self.reload()
+            self.covers.removeObject(forKey: (localSource + ":" + name) as NSString)
+            self.revision += 1
+            if skipped.isEmpty {
+                self.say("Added \(urls.count) \(urls.count == 1 ? "file" : "files") to \(name)", action: "Open") {
+                    if let t = self.titles.first(where: { $0.key == localSource + ":" + name }) { self.open(t) }
+                }
+            }
+            // Copies other apps handed over were made for this import.
+            for url in urls where url.path.contains("/Documents/Inbox/") { try? FileManager.default.removeItem(at: url) }
         }
     }
 
@@ -682,7 +850,7 @@ final class ReadModel {
                 if step == "done" { username = user; await reload() }
                 then(step)
             } catch {
-                problem = error.localizedDescription
+                problem = describe(error)
                 failed()
             }
         }
@@ -701,7 +869,7 @@ final class ReadModel {
     }
 
     /// Change the Drive catalogs, then reload the shelf and say [message].
-    func updateCatalogs(_ message: String, then: @escaping () -> Void = {}, change: @escaping @Sendable (Drive) throws -> Void) {
+    func updateCatalogs(_ message: String, then: @escaping () -> Void = {}, change: @escaping (Drive) throws -> Void) {
         perform {
             try await self.worker.change(change)
             self.covers.removeAllObjects()

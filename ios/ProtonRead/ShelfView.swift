@@ -10,12 +10,12 @@ struct ShelfView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 if !model.loaded {
-                    ProgressView().frame(maxWidth: .infinity).padding(.top, 80)
+                    SkeletonGrid()
                 } else if model.titles.isEmpty {
                     ContentUnavailableView {
                         Label("Open your first volume", systemImage: "book.closed")
                     } description: {
-                        Text("Read CBZ and ZIP files from Proton Drive, a public share link, or Files on this device.")
+                        Text("Read CBZ, ZIP and PDF files from Proton Drive, a public share link, or Files on this device.")
                     } actions: {
                         Button("Add a Drive folder") { model.openSources("drive") }.buttonStyle(.pill)
                         Button("Paste a share link") { model.openSources("link") }.buttonStyle(.tonalPill)
@@ -38,6 +38,15 @@ struct ShelfView: View {
                             ForEach(shelves.recent) { Tile(model: model, title: $0, namespace: zoom) }
                         }
                     }
+                    if shelves.hero == nil, shelves.recent.isEmpty {
+                        ContentUnavailableView {
+                            Label("All caught up", systemImage: "checkmark.circle")
+                        } description: {
+                            Text("Every series here is finished.")
+                        } actions: {
+                            Button("Show finished series") { model.progress = .finished; model.tab = .library }.buttonStyle(.tonalPill)
+                        }.padding(.top, 40)
+                    }
                 }
             }
             .padding(.horizontal, 16).padding(.bottom, 24)
@@ -49,7 +58,7 @@ struct ShelfView: View {
                 Button(action: addFiles) { Image(systemName: "plus") }.accessibilityLabel("Import files")
             }
         }
-        .refreshable { model.refresh() }
+        .refreshable { await model.rescan() }
         .navigationDestination(isPresented: Binding(
             get: { model.detailsTab == .shelf && model.book != nil },
             set: { if !$0 { model.closeDetails() } })) {
