@@ -3,6 +3,8 @@ name = "read-bridge"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
 
 [lib]
 crate-type = ["cdylib", "rlib", "staticlib"]
@@ -10,6 +12,7 @@ crate-type = ["cdylib", "rlib", "staticlib"]
 [dependencies]
 read-drive = { path = "../read-drive" }
 read-app = { path = "../read-app" }
+read-core = { path = "../read-core" }
 anyhow.workspace = true
 uniffi = "0.32"
 thiserror = "2"

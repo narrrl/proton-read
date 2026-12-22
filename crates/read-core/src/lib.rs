@@ -8,7 +8,7 @@ use std::{
     io::{Read, Seek},
     sync::LazyLock,
 };
-use zip::ZipArchive;
+pub use zip::ZipArchive;
 
 const MAX_IMAGE: u64 = 64 * 1024 * 1024;
 static CHAPTER: LazyLock<Regex> = LazyLock::new(|| {
@@ -73,6 +73,9 @@ pub struct Release {
     pub file: String,
     pub volume: Option<u32>,
     pub pages: Vec<Page>,
+    /// A PDF: the platform renders its pages, and `pages` only counts them.
+    #[serde(default)]
+    pub pdf: bool,
 }
 #[derive(Debug, Serialize, PartialEq, Eq)]
 pub struct Span {
@@ -114,6 +117,10 @@ fn bare(file: &str) -> Option<(&str, String)> {
     ))
 }
 
+fn extension(name: &str) -> &str {
+    name.rsplit_once('.').map_or("", |(_, ext)| ext)
+}
+
 fn supported(name: &str) -> bool {
     !name.contains(['\\', '\0'])
         && !name
@@ -134,9 +141,63 @@ impl Release {
     pub fn chapter_number(name: &str) -> Option<String> {
         token(&CHAPTER, name).or_else(|| bare(name).map(|(_, n)| n))
     }
+    pub fn is_pdf(name: &str) -> bool {
+        extension(name).eq_ignore_ascii_case("pdf")
+    }
+    /// A file this app can open, going by its name.
+    pub fn is_readable(name: &str) -> bool {
+        ["cbz", "zip", "pdf"]
+            .iter()
+            .any(|ext| extension(name).eq_ignore_ascii_case(ext))
+    }
+    /// The series a single file probably belongs to: its name up to the volume
+    /// or chapter number, without bracketed release notes.
+    pub fn series_name(file: &str) -> String {
+        let mut file = file.trim();
+        // "[Group] Title 01.cbz": the group is not the title.
+        while let Some((_, rest)) = file.strip_prefix('[').and_then(|s| s.split_once(']')) {
+            file = rest.trim_start();
+        }
+        let stem = file.rsplit_once('.').map_or(file, |(stem, _)| stem);
+        let stem = stem.split(['(', '[']).next().unwrap_or_default();
+        let end = [&*VOLUME, &*CHAPTER]
+            .iter()
+            .filter_map(|re| Some(re.find(stem)?.start()))
+            .chain(bare(file).map(|(prefix, _)| prefix.len()))
+            .min()
+            .unwrap_or(stem.len());
+        let name = stem[..end]
+            .replace('_', " ")
+            .trim_matches(|c: char| c.is_whitespace() || "-–—.,#".contains(c))
+            .to_owned();
+        if name.is_empty() {
+            stem.trim().to_owned()
+        } else {
+            name
+        }
+    }
+    /// A PDF of `count` pages, as the platform's renderer reported it.
+    pub fn pdf(file: String, count: usize) -> Result<Self> {
+        ensure!(count > 0, "this PDF has no pages");
+        ensure!(count <= 20_000, "too many pages");
+        Ok(Self {
+            volume: Self::volume_number(&file),
+            file,
+            pages: (0..count)
+                .map(|index| Page {
+                    name: String::new(),
+                    index,
+                })
+                .collect(),
+            pdf: true,
+        })
+    }
     /// Only read the directory, never decompress pages during discovery.
     pub fn inspect(file: String, reader: impl Read + Seek) -> Result<Self> {
-        let archive = ZipArchive::new(reader)?;
+        Self::from_archive(file, &ZipArchive::new(reader)?)
+    }
+    /// [`Self::inspect`] over an archive the caller keeps open.
+    pub fn from_archive<R: Read + Seek>(file: String, archive: &ZipArchive<R>) -> Result<Self> {
         ensure!(archive.len() <= 20_000, "too many archive entries");
         let mut pages = Vec::new();
         for index in 0..archive.len() {
@@ -165,15 +226,25 @@ impl Release {
             file,
             volume,
             pages,
+            pdf: false,
         })
     }
 
     pub fn read_page(&self, reader: impl Read + Seek, ordinal: usize) -> Result<Vec<u8>> {
+        self.page_from(&mut ZipArchive::new(reader)?, ordinal)
+    }
+
+    /// One page of an archive that is already open. Parsing the directory again
+    /// for every page costs more than most pages do.
+    pub fn page_from<R: Read + Seek>(
+        &self,
+        archive: &mut ZipArchive<R>,
+        ordinal: usize,
+    ) -> Result<Vec<u8>> {
         let page = self
             .pages
             .get(ordinal)
             .ok_or_else(|| anyhow::anyhow!("unknown page"))?;
-        let mut archive = ZipArchive::new(reader)?;
         let entry = archive.by_index(page.index)?;
         ensure!(
             entry.name()? == page.name && entry.size() <= MAX_IMAGE,

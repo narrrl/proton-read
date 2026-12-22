@@ -15,19 +15,26 @@ import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DoneAll
+import androidx.compose.material.icons.filled.DownloadDone
 import androidx.compose.material.icons.filled.FileOpen
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.RemoveDone
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import io.narl.protonread.Progress
 import io.narl.protonread.ShelfModel
 import io.narl.protonread.Tab
 import io.narl.protonread.Title
@@ -35,6 +42,7 @@ import io.narl.protonread.shelvesOf
 import io.narl.protonread.ui.theme.LocalBrand
 import io.narl.protonread.ui.theme.Pill
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ShelfScreen(model: ShelfModel, import: () -> Unit) {
     val shelves = remember(model.titles) { shelvesOf(model.titles) }
@@ -47,7 +55,7 @@ internal fun ShelfScreen(model: ShelfModel, import: () -> Unit) {
                 AddMenu(adding, { adding = false }, model, import)
             }
         })
-        LazyVerticalGrid(
+        PullToRefreshBox(model.refreshing, model::rescan, Modifier.fillMaxSize()) { LazyVerticalGrid(
             columns = GridCells.Adaptive(116.dp),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -59,7 +67,7 @@ internal fun ShelfScreen(model: ShelfModel, import: () -> Unit) {
                 model.titles.isEmpty() -> full {
                     EmptyState(
                         "Open your first volume",
-                        "Read comics and manga from Proton Drive or from files on this device.",
+                        "Read comics, manga and PDFs from Proton Drive or from files on this device.",
                     ) { FirstActions(model, import) }
                 }
                 else -> {
@@ -74,9 +82,16 @@ internal fun ShelfScreen(model: ShelfModel, import: () -> Unit) {
                         }
                         items(shelves.recent, key = { "recent/" + it.key }) { t -> Tile(model, t, "recent") }
                     }
+                    if (shelves.hero == null && shelves.recent.isEmpty()) full {
+                        EmptyState("All caught up", "Every series here is finished. Find them in the Library.") {
+                            OutlinedButton({ model.progress = Progress.Finished; model.tab = Tab.Library }, shape = Pill) {
+                                Text("Show finished series")
+                            }
+                        }
+                    }
                 }
             }
-        }
+        } }
     }
 }
 
@@ -171,21 +186,26 @@ internal fun Tile(
     resumeOnTap: Boolean = false,
 ) {
     var menu by remember { mutableStateOf(false) }
+    val haptics = LocalHapticFeedback.current
     Box(modifier) {
         Column(
             Modifier.combinedClickable(
                 enabled = !model.busy,
                 onLongClickLabel = "More actions",
-                onLongClick = { menu = true },
+                onLongClick = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); menu = true },
             ) { model.openTitle(t, resume = resumeOnTap, slot = slot) }
                 .semantics { contentDescription = t.name },
         ) {
             Cover(model, t, Modifier.fillMaxWidth().sharedCover("$slot/${t.key}"))
-            if (t.started && t.percent > 0) ProgressLine(t.percent, Modifier.padding(top = 6.dp))
+            if (t.reading && t.percent > 0) ProgressLine(t.percent, Modifier.padding(top = 6.dp))
             Text(t.name, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.titleSmall,
                 maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(if (t.started) t.resumeLabel else t.detail, style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (!t.local && t.saved > 0) Icon(Icons.Default.DownloadDone, "Saved offline",
+                    Modifier.size(16.dp).padding(end = 4.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(t.caption, style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
         }
         TitleMenu(model, t, menu) { menu = false }
     }
@@ -194,16 +214,33 @@ internal fun Tile(
 @Composable
 internal fun TitleMenu(model: ShelfModel, t: Title, expanded: Boolean, dismiss: () -> Unit) {
     var removing by remember { mutableStateOf(false) }
+    var clearing by remember { mutableStateOf(false) }
     DropdownMenu(expanded, dismiss) {
         DropdownMenuItem({ Text(if (t.started) "Resume" else "Start reading") },
             { dismiss(); model.openTitle(t, resume = true) },
             leadingIcon = { Icon(Icons.Default.PlayArrow, null) })
         DropdownMenuItem({ Text("Details") }, { dismiss(); model.openTitle(t) },
             leadingIcon = { Icon(Icons.Default.Info, null) })
+        if (!t.finished) DropdownMenuItem({ Text("Mark as read") }, { dismiss(); model.markSeries(t, true) },
+            leadingIcon = { Icon(Icons.Default.DoneAll, null) })
+        if (t.finished || t.started) DropdownMenuItem({ Text("Mark as unread") }, { dismiss(); clearing = true },
+            leadingIcon = { Icon(Icons.Default.RemoveDone, null) })
         if (t.local) DropdownMenuItem({ Text("Remove from device") }, { dismiss(); removing = true },
             leadingIcon = { Icon(Icons.Default.Delete, null) })
     }
+    if (clearing) UnreadDialog(t.name, { clearing = false }) { clearing = false; model.markSeries(t, false) }
     if (removing) RemoveDialog(t.name, null, { removing = false }) { removing = false; model.remove(t.name) }
+}
+
+@Composable
+internal fun UnreadDialog(name: String, dismiss: () -> Unit, confirm: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = dismiss,
+        title = { Text("Mark $name as unread?") },
+        text = { Text("This also forgets your place. Bookmarks stay.") },
+        confirmButton = { Button(confirm) { Text("Mark as unread") } },
+        dismissButton = { TextButton(dismiss) { Text("Cancel") } },
+    )
 }
 
 @Composable

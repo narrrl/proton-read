@@ -2471,7 +2471,7 @@ dependencies = [
 
 [[package]]
 name = "read-app"
-version = "0.4.0"
+version = "0.9.0"
 dependencies = [
  "anyhow",
  "proton-base-rs",
@@ -2483,11 +2483,12 @@ dependencies = [
 
 [[package]]
 name = "read-bridge"
-version = "0.4.0"
+version = "0.9.0"
 dependencies = [
  "anyhow",
  "jni",
  "read-app",
+ "read-core",
  "read-drive",
  "rustls-platform-verifier",
  "thiserror 2.0.21",
@@ -2496,7 +2497,7 @@ dependencies = [
 
 [[package]]
 name = "read-core"
-version = "0.4.0"
+version = "0.9.0"
 dependencies = [
  "anyhow",
  "regex",
@@ -2506,10 +2507,11 @@ dependencies = [
 
 [[package]]
 name = "read-drive"
-version = "0.4.0"
+version = "0.9.0"
 dependencies = [
  "anyhow",
  "async-trait",
+ "futures-util",
  "proton-base-rs",
  "proton-drive-rs",
  "proton-drive-tree-rs",
@@ -2529,7 +2531,7 @@ dependencies = [
 
 [[package]]
 name = "read-local"
-version = "0.4.0"
+version = "0.9.0"
 dependencies = [
  "anyhow",
  "proton-drive-rs",

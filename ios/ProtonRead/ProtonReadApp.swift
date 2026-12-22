@@ -17,13 +17,13 @@ struct ProtonReadApp: App {
 /// Shelf, Library, Sources and Settings, with the reader over everything.
 struct RootView: View {
     @State private var model = ReadModel()
-    @State private var naming = false
+    @Environment(\.scenePhase) private var phase
     @State private var importing = false
     @State private var series = ""
 
     var body: some View {
         TabView(selection: $model.tab) {
-            NavigationStack { ShelfView(model: model) { naming = true } }
+            NavigationStack { ShelfView(model: model) { importing = true } }
                 .tabItem { Label("Shelf", systemImage: "books.vertical") }.tag(AppTab.shelf)
             NavigationStack { LibraryView(model: model) }
                 .tabItem { Label("Library", systemImage: "square.grid.2x2") }.tag(AppTab.library)
@@ -42,16 +42,28 @@ struct RootView: View {
         .alert("Proton Read", isPresented: Binding(get: { model.problem != nil }, set: { if !$0 { model.problem = nil } })) {
             Button("OK") { model.problem = nil }
         } message: { Text(model.problem ?? "") }
-        .alert("Import a series", isPresented: $naming) {
+        // The files come first: their names usually say which series they are.
+        .alert("Add to your library", isPresented: Binding(get: { model.incoming != nil }, set: { if !$0 { model.incoming = nil } }),
+               presenting: model.incoming) { incoming in
             TextField("Series name", text: $series)
-            Button("Choose files") { importing = true }
+            Button("Add") { model.add(incoming.files, to: series) }
                 .disabled(series.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Choose CBZ or ZIP files from one series. Reuse a name to add volumes. Copies stay on this device.")
+        } message: { incoming in
+            Text("\(incoming.files.count == 1 ? incoming.files[0].lastPathComponent : "\(incoming.files.count) files"). Reuse a name to add volumes. A copy is kept in the app; the original stays where it is.")
+        }
+        .onChange(of: model.incoming?.files) { _, files in
+            if let first = files?.first { series = seriesName(filename: first.lastPathComponent) }
+        }
+        .onOpenURL { url in if url.isFileURL { model.receive([url]) } }
+        .onChange(of: phase) { _, phase in
+            if phase == .background { model.enterBackground() } else if phase == .active { model.enterForeground() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
+            model.dropCaches()
         }
         .fileImporter(isPresented: $importing, allowedContentTypes: [.data], allowsMultipleSelection: true) { result in
-            if let urls = try? result.get(), !urls.isEmpty { model.add(urls, to: series) }
+            if let urls = try? result.get(), !urls.isEmpty { model.receive(urls) }
         }
     }
 }

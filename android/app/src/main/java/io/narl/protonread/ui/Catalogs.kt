@@ -161,7 +161,7 @@ internal fun Catalogs(model: ShelfModel) {
             "sources" -> LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
                 item {
                     Column(Modifier.padding(horizontal = 16.dp)) {
-                        Text("Each source includes the CBZ and ZIP files in a folder and its subfolders. Drive files are never changed.",
+                        Text("Each source includes the CBZ, ZIP and PDF files in a folder and its subfolders. Drive files are never changed.",
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Card(
                             Modifier.fillMaxWidth().padding(top = 16.dp),
@@ -261,7 +261,7 @@ internal fun Catalogs(model: ShelfModel) {
         val target = removing
         AlertDialog(onDismissRequest = { removing = null; logout = false },
             title = { Text(if (target == null) "Sign out?" else "Remove ${target.name}?") },
-            text = { Text("This clears the local catalog, reading positions and bookmarks for " +
+            text = { Text("This clears the local catalog, reading positions, bookmarks and offline copies for " +
                 (if (target == null) "all account folders. Public shares stay available." else "this source.") +
                 " Drive files stay untouched.") },
             confirmButton = { Button({
@@ -282,7 +282,7 @@ private fun SourceItem(model: ShelfModel, source: SourceRow, remove: () -> Unit)
     val view = { model.source = source.id; model.tab = Tab.Library }
     ListItem(
         headlineContent = { Text(source.name) },
-        supportingContent = { Text("${source.kind} · $count ${if (count == 1) "series" else "series"}") },
+        supportingContent = { Text("${source.kind} · $count series") },
         leadingContent = { Icon(kindIcon(source.kind), null, tint = LocalBrand.current.accentInk) },
         trailingContent = {
             Box {

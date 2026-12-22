@@ -69,6 +69,7 @@ internal fun SectionHeading(text: String, modifier: Modifier = Modifier, trailin
     }
 }
 
+/** Does not scroll by itself: some callers sit inside a scrolling list, which forbids it. */
 @Composable
 internal fun EmptyState(
     title: String,

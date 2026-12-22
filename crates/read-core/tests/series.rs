@@ -134,3 +134,29 @@ fn numbering_restart_keeps_both_volumes_readable() {
     assert_eq!(a.chapters.len(), 1);
     assert_eq!(a.chapters[0].number, "4");
 }
+
+#[test]
+fn series_names_come_from_the_part_before_the_number() {
+    for (file, series) in [
+        ("Harbor v20 (2026) (Digital).cbz", "Harbor"),
+        ("Harbor - c187.zip", "Harbor"),
+        ("Glass Harbor 012.cbz", "Glass Harbor"),
+        ("Glass_Harbor_Vol_3.cbz", "Glass Harbor"),
+        ("[Group] Harbor 04.cbz", "Harbor"),
+        ("Harbor 2024.cbz", "Harbor 2024"),
+        ("Harbor.pdf", "Harbor"),
+    ] {
+        assert_eq!(Release::series_name(file), series, "{file}");
+    }
+}
+
+#[test]
+fn a_pdf_is_counted_but_never_read_here() {
+    let r = Release::pdf("Harbor v2.pdf".into(), 3).unwrap();
+    assert!(r.pdf && Release::is_pdf("a.PDF") && !Release::is_pdf("pdf"));
+    assert_eq!((r.volume, r.pages.len()), (Some(2), 3));
+    assert!(Release::pdf("a.pdf".into(), 0).is_err());
+    let c = Catalog::build(vec![r, release("Harbor c9.cbz", &["1.jpg"])]);
+    assert_eq!(c.chapters.len(), 1);
+    assert_eq!(c.unresolved, [0]);
+}

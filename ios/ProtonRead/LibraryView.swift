@@ -28,14 +28,14 @@ struct LibraryView: View {
                             CoverView(model: model, title: t).frame(width: 52).zoomSource(id: t.key, in: zoom)
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(t.name).font(.inter(15, semibold: true)).lineLimit(2)
-                                Text(t.started ? t.resumeLabel : t.detail).font(.inter(13)).foregroundStyle(Palette.muted)
+                                Text(t.caption).font(.inter(13)).foregroundStyle(Palette.muted)
                                 if !t.sourceName.isEmpty, !model.sources.isEmpty {
                                     Text(t.sourceName).font(.inter(12)).foregroundStyle(Palette.muted).lineLimit(1)
                                 }
-                                if t.started { ProgressLine(percent: t.percent).frame(maxWidth: 220) }
+                                if t.reading { ProgressLine(percent: t.percent).frame(maxWidth: 220) }
                             }
                             Spacer()
-                            if t.started { Text("\(t.percent)%").font(.inter(12, semibold: true)).foregroundStyle(Palette.copper) }
+                            if t.reading { Text("\(t.percent)%").font(.inter(12, semibold: true)).foregroundStyle(Palette.copper) }
                         }
                     }
                     .buttonStyle(.plain)
@@ -43,19 +43,30 @@ struct LibraryView: View {
                     .listRowBackground(Palette.page)
                 }
                 .listStyle(.plain)
+                .refreshable { await model.rescan() }
             } else {
                 ScrollView {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 112), spacing: 12, alignment: .top)], spacing: 18) {
                         ForEach(shown) { Tile(model: model, title: $0, namespace: zoom) }
                     }.padding(16)
                 }
+                .refreshable { await model.rescan() }
             }
         }
         .safeAreaInset(edge: .top) {
-            Picker("Show", selection: $model.progress) {
-                ForEach(ProgressFilter.allCases) { Text($0.rawValue).tag($0) }
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(ProgressFilter.allCases) { filter in
+                        let on = model.progress == filter
+                        Button(filter.rawValue) { model.progress = filter }
+                            .font(.inter(13, semibold: on)).buttonStyle(.plain)
+                            .padding(.horizontal, 14).padding(.vertical, 8)
+                            .background(on ? Palette.accentDim : Palette.card, in: Capsule())
+                            .accessibilityAddTraits(on ? .isSelected : [])
+                    }
+                }.padding(.horizontal, 16)
             }
-            .pickerStyle(.segmented).padding(.horizontal, 16).padding(.bottom, 8)
+            .padding(.bottom, 8)
             .frame(maxWidth: .infinity)
             .background(Palette.page)
         }

@@ -60,7 +60,7 @@ struct SourcesView: View {
                     }
                 }
             } message: {
-                Text("This clears the local catalog, reading positions and bookmarks for "
+                Text("This clears the local catalog, reading positions, bookmarks and offline copies for "
                      + (removing == nil ? "all account folders. Public shares stay available." : "this source.")
                      + " Drive files stay untouched.")
             }
@@ -117,7 +117,7 @@ struct SourcesView: View {
                 .padding(.vertical, 6)
                 .listRowBackground(Palette.card)
             } footer: {
-                Text("Each source includes the CBZ and ZIP files in a folder and its subfolders. Drive files are never changed.")
+                Text("Each source includes the CBZ, ZIP and PDF files in a folder and its subfolders. Drive files are never changed.")
             }
             if !model.sources.isEmpty {
                 Section("Your sources") {
@@ -127,7 +127,7 @@ struct SourcesView: View {
                 }
             }
         }
-        .refreshable { model.refresh() }
+        .refreshable { await model.rescan() }
     }
 
     // Browsing Drive for a folder to add.

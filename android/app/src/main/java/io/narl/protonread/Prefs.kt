@@ -17,6 +17,9 @@ internal enum class Paper(val label: String, val argb: Long, val dark: Boolean) 
 /** One or two pages at a time. Auto shows two on a wide landscape window. */
 internal enum class Spread(val label: String) { Auto("Auto"), Single("Single"), Double("Double") }
 
+/** How a page turn looks. The system's reduced motion setting also means None. */
+internal enum class Turn(val label: String) { Slide("Slide"), None("None") }
+
 internal data class Settings(
     val theme: ThemeMode = ThemeMode.Dark,
     val paper: Paper = Paper.Black,
@@ -29,6 +32,9 @@ internal data class Settings(
     val defaultRtl: Boolean = true,
     /** Space between pages in long-strip mode, in dp. */
     val stripGap: Int = 0,
+    val turn: Turn = Turn.Slide,
+    /** Offline copies wait for an unmetered network. */
+    val wifiOnly: Boolean = true,
 )
 
 /**
@@ -49,6 +55,8 @@ internal class Prefs(context: Context) {
         volumeKeys = store.getBoolean("volumeKeys", false),
         defaultRtl = store.getBoolean("defaultRtl", true),
         stripGap = store.getInt("stripGap", 0),
+        turn = enumOr(store.getString("turn", null), Turn.Slide),
+        wifiOnly = store.getBoolean("wifiOnly", true),
     )
 
     fun update(change: (Settings) -> Settings) {
@@ -62,6 +70,8 @@ internal class Prefs(context: Context) {
             .putBoolean("volumeKeys", next.volumeKeys)
             .putBoolean("defaultRtl", next.defaultRtl)
             .putInt("stripGap", next.stripGap)
+            .putString("turn", next.turn.name)
+            .putBoolean("wifiOnly", next.wifiOnly)
             .apply()
         current.value = next
     }

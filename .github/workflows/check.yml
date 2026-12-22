@@ -74,12 +74,15 @@ jobs:
       - run: |
           command -v xcodegen || brew install xcodegen
           scripts/mobile.sh ios
+          scripts/mobile.sh ios-launch
           # The release path too, so a tag does not meet the device build first.
           scripts/mobile.sh ipa
       # A test build to sideload from any branch, before a release.
       - uses: actions/upload-artifact@v7
         with:
           name: ios-test-build
-          path: dist/*.ipa
+          path: |
+            dist/*.ipa
+            dist/ios-launch.png
           if-no-files-found: error
           retention-days: 14

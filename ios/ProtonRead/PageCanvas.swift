@@ -6,8 +6,10 @@ struct PageCanvas: UIViewRepresentable {
     let image: CGImage
     let label: String
     let tap: (CGFloat) -> Void
-    /// A horizontal swipe at fit; true when the finger moved right.
-    var swipe: ((Bool) -> Void)? = nil
+    /// A horizontal drag at fit: how far, how fast, and whether it ended.
+    var drag: ((CGFloat, CGFloat, Bool) -> Void)? = nil
+    /// The same page with more pixels, asked for once the reader zooms in.
+    var sharper: (() async -> CGImage?)? = nil
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -26,21 +28,21 @@ struct PageCanvas: UIViewRepresentable {
         single.require(toFail: double)
         view.addGestureRecognizer(single)
         view.addGestureRecognizer(double)
-        for direction in [UISwipeGestureRecognizer.Direction.left, .right] {
-            let swipe = UISwipeGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.swipe(_:)))
-            swipe.direction = direction
-            swipe.delegate = context.coordinator
-            view.addGestureRecognizer(swipe)
-        }
+        let pan = UIPanGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.pan(_:)))
+        pan.maximumNumberOfTouches = 1
+        pan.delegate = context.coordinator
+        view.addGestureRecognizer(pan)
         return view
     }
 
     func updateUIView(_ view: UIScrollView, context: Context) {
         let coordinator = context.coordinator
         coordinator.tap = tap
-        coordinator.onSwipe = swipe
-        if coordinator.artwork.image?.cgImage !== image {
+        coordinator.onDrag = drag
+        coordinator.sharper = sharper
+        if coordinator.base !== image {
             view.setZoomScale(1, animated: false)
+            coordinator.base = image
             coordinator.artwork.image = UIImage(cgImage: image)
             coordinator.artwork.accessibilityLabel = label
             coordinator.size = .zero
@@ -59,7 +61,11 @@ struct PageCanvas: UIViewRepresentable {
         let artwork = UIImageView()
         var size = CGSize.zero
         var tap: ((CGFloat) -> Void)?
-        var onSwipe: ((Bool) -> Void)?
+        var onDrag: ((CGFloat, CGFloat, Bool) -> Void)?
+        var sharper: (() async -> CGImage?)?
+        /// The image as given, before a sharper one took its place.
+        var base: CGImage? { didSet { asked = false } }
+        private var asked = false
 
         func fit(_ scroll: UIScrollView, to bounds: CGSize) {
             guard bounds != size, bounds.width > 0, bounds.height > 0,
@@ -76,21 +82,44 @@ struct PageCanvas: UIViewRepresentable {
         func viewForZooming(in scrollView: UIScrollView) -> UIView? { artwork }
         func scrollViewDidZoom(_ scrollView: UIScrollView) { center(scrollView) }
 
+        func scrollViewDidEndZooming(_ scrollView: UIScrollView, with view: UIView?, atScale scale: CGFloat) {
+            guard scale > 1.2, !asked, let sharper, let base else { return }
+            asked = true
+            Task { @MainActor in
+                // Same shape, more pixels: the frame and the zoom stay as they are.
+                if let image = await sharper(), self.base === base { artwork.image = UIImage(cgImage: image) }
+            }
+        }
+
         private func center(_ scroll: UIScrollView) {
             let x = max(0, (size.width - artwork.frame.width) / 2)
             let y = max(0, (size.height - artwork.frame.height) / 2)
             scroll.contentInset = UIEdgeInsets(top: y, left: x, bottom: y, right: x)
         }
 
-        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-            guard let scroll = gestureRecognizer.view as? UIScrollView else { return false }
+        /// Only a sideways drag that starts on an unzoomed page turns it.
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            guard let pan = gestureRecognizer as? UIPanGestureRecognizer, let scroll = pan.view as? UIScrollView
+            else { return true }
+            let velocity = pan.velocity(in: scroll)
             return scroll.zoomScale == 1 && !scroll.isZooming && !scroll.isZoomBouncing
+                && abs(velocity.x) > abs(velocity.y) * 1.5
         }
 
-        @objc func swipe(_ gesture: UISwipeGestureRecognizer) {
-            guard let scroll = gesture.view as? UIScrollView, scroll.zoomScale == 1 else { return }
-            // A rightward drag exposes the left page. The reader applies RTL or LTR.
-            if let onSwipe { onSwipe(gesture.direction == .right) } else { tap?(gesture.direction == .right ? 0 : 1) }
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                               shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+            other is UIPanGestureRecognizer
+        }
+
+        @objc func pan(_ gesture: UIPanGestureRecognizer) {
+            // Measured against the window: the page itself moves with the finger.
+            let x = gesture.translation(in: gesture.view?.window).x
+            switch gesture.state {
+            case .changed: onDrag?(x, 0, false)
+            case .ended: onDrag?(x, gesture.velocity(in: gesture.view?.window).x, true)
+            case .cancelled, .failed: onDrag?(0, 0, true)
+            default: break
+            }
         }
 
         @objc func single(_ gesture: UITapGestureRecognizer) {

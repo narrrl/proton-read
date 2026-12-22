@@ -68,6 +68,13 @@ enum Paper: String, CaseIterable, Identifiable {
     var dark: Bool { self == .black || self == .charcoal }
 }
 
+/// How a page turn looks. Reduce Motion also means none.
+enum TurnStyle: String, CaseIterable, Identifiable {
+    case slide, none
+    var id: String { rawValue }
+    var label: String { self == .slide ? "Slide" : "None" }
+}
+
 enum Spread: String, CaseIterable, Identifiable {
     case auto, single, double
     var id: String { rawValue }

@@ -95,11 +95,16 @@ struct Tile: View {
         Button { model.open(title) } label: {
             VStack(alignment: .leading, spacing: 4) {
                 CoverView(model: model, title: title).zoomSource(id: title.key, in: namespace)
-                if title.started { ProgressLine(percent: title.percent).padding(.top, 4) }
+                if title.reading { ProgressLine(percent: title.percent).padding(.top, 4) }
                 Text(title.name).font(.inter(15, semibold: true, relativeTo: .subheadline)).lineLimit(2)
                     .padding(.top, 4)
-                Text(title.started ? title.resumeLabel : title.detail)
-                    .font(.inter(12, relativeTo: .caption)).foregroundStyle(Palette.muted).lineLimit(1)
+                HStack(spacing: 4) {
+                    if !title.local, title.saved > 0 {
+                        Image(systemName: "arrow.down.circle.fill").imageScale(.small).accessibilityLabel("Saved offline")
+                    }
+                    Text(title.caption).lineLimit(1)
+                }
+                .font(.inter(12, relativeTo: .caption)).foregroundStyle(Palette.muted)
             }
         }
         .buttonStyle(.plain)
@@ -116,6 +121,33 @@ struct TitleMenu: View {
             Label(title.started ? "Resume" : "Start reading", systemImage: "book")
         }
         Button { model.open(title) } label: { Label("Details", systemImage: "info.circle") }
+        if !title.finished {
+            Button { model.markSeries(title, read: true) } label: { Label("Mark as read", systemImage: "checkmark.circle") }
+        }
+        if title.finished || title.started {
+            // Named for what it also does: there is no question afterwards.
+            Button { model.markSeries(title, read: false) } label: {
+                Label("Mark as unread and forget place", systemImage: "arrow.uturn.backward.circle")
+            }
+        }
+    }
+}
+
+/// Placeholder tiles while the shelf loads.
+struct SkeletonGrid: View {
+    var body: some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 112), spacing: 12, alignment: .top)], spacing: 18) {
+            ForEach(0..<6, id: \.self) { _ in
+                VStack(alignment: .leading, spacing: 8) {
+                    RoundedRectangle(cornerRadius: 6).aspectRatio(2.0 / 3.0, contentMode: .fit)
+                    RoundedRectangle(cornerRadius: 4).frame(height: 12)
+                    RoundedRectangle(cornerRadius: 4).frame(width: 64, height: 10)
+                }
+                .foregroundStyle(Palette.card)
+            }
+        }
+        .padding(.top, 8)
+        .accessibilityElement(children: .ignore).accessibilityLabel("Loading")
     }
 }
 

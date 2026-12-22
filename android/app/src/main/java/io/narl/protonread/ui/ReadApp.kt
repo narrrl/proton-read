@@ -1,5 +1,7 @@
 package io.narl.protonread.ui
 
+import android.Manifest
+import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -12,9 +14,9 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.LibraryBooks
 import androidx.compose.material.icons.automirrored.outlined.LibraryBooks
 import androidx.compose.material.icons.filled.AutoStories
-import androidx.compose.material.icons.automirrored.filled.LibraryBooks
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.outlined.AutoStories
@@ -26,7 +28,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import io.narl.protonread.Incoming
 import io.narl.protonread.ShelfModel
 import io.narl.protonread.Tab
 import io.narl.protonread.ui.theme.ReadTheme
@@ -65,10 +69,14 @@ internal fun ReadApp(model: ShelfModel) {
                 if (result == SnackbarResult.ActionPerformed) snack.onAction()
             }
         }
-        var series by rememberSaveable { mutableStateOf("") }
-        var naming by rememberSaveable { mutableStateOf(false) }
         val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) {
-            if (it.isNotEmpty()) { model.add(series, it); naming = false }
+            if (it.isNotEmpty()) model.receive(it)
+        }
+        // Asked once there is something to notify about; saving works without it.
+        val notify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+        val saving = model.downloads.any { it.state == "queued" || it.state == "running" }
+        LaunchedEffect(saving) {
+            if (saving && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) notify.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
         val screen = when {
             model.reading -> Screen.Reader
@@ -90,7 +98,7 @@ internal fun ReadApp(model: ShelfModel) {
                             LocalScreenVisibility provides this,
                         ) {
                             when (target) {
-                                Screen.Browse -> Browse(model) { naming = true }
+                                Screen.Browse -> Browse(model) { picker.launch(arrayOf("*/*")) }
                                 Screen.Details -> rememberLast(model.book)?.let { DetailsScreen(model, it) }
                                 Screen.Lookup -> rememberLast(model.book)?.let { Lookup(model, it.series) }
                                 Screen.Reader -> ReaderScreen(model, settings)
@@ -120,24 +128,35 @@ internal fun ReadApp(model: ShelfModel) {
                 }
             }
         }
-        if (naming) AlertDialog(
-            onDismissRequest = { naming = false },
-            title = { Text("Import a series") },
-            text = {
-                Column {
-                    Text(
-                        "Choose CBZ or ZIP files from one series. Reuse a name to add volumes. Copies stay on this device.",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Field("Series name", series) { series = it }
-                }
-            },
-            confirmButton = {
-                Button({ picker.launch(arrayOf("*/*")) }, enabled = series.isNotBlank()) { Text("Choose files") }
-            },
-            dismissButton = { TextButton({ naming = false }) { Text("Cancel") } },
-        )
+        model.incoming?.let { ImportDialog(model, it) }
     }
+}
+
+/** Which series the chosen files belong to: a guess from the first name, or one already here. */
+@Composable
+private fun ImportDialog(model: ShelfModel, incoming: Incoming) {
+    var series by rememberSaveable(incoming.series) { mutableStateOf(incoming.series) }
+    val known = remember(model.titles, series) {
+        model.titles.filter { it.local && it.name != series.trim() && it.name.contains(series.trim(), ignoreCase = true) }.take(3)
+    }
+    AlertDialog(
+        onDismissRequest = { model.incoming = null },
+        title = { Text(if (incoming.files.size == 1) "Add to your library" else "Add ${incoming.files.size} files") },
+        text = {
+            Column {
+                Text(incoming.files.first().second + if (incoming.files.size > 1) " and ${incoming.files.size - 1} more" else "",
+                    maxLines = 2, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Field("Series name", series) { series = it }
+                known.forEach { t -> TextButton({ series = t.name }) { Text("Add to ${t.name}", maxLines = 1, overflow = TextOverflow.Ellipsis) } }
+                Text("A copy is kept in the app. The original stays where it is.", Modifier.padding(top = 8.dp),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        },
+        confirmButton = {
+            Button({ model.incoming = null; model.add(series, incoming.files) }, enabled = series.isNotBlank() && !model.busy) { Text("Add") }
+        },
+        dismissButton = { TextButton({ model.incoming = null }) { Text("Cancel") } },
+    )
 }
 
 /** The four tabs, with a bar on phones and a rail from 600 dp. */

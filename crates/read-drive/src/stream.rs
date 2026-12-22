@@ -6,7 +6,7 @@ use proton_media_rs::stream::{
 };
 use proton_media_rs::{DiskCacheConfig, Error as MediaError};
 use proton_sdk::ids::NodeUid;
-use read_core::{Catalog, Release};
+use read_core::{Catalog, Release, ZipArchive};
 use serde::Deserialize;
 use std::{
     collections::{HashMap, HashSet, VecDeque},
@@ -131,7 +131,7 @@ impl RevisionOpener<String> for Opener {
 pub struct Blocks {
     source: StreamSource<String>,
     opener: Arc<Opener>,
-    open: HashSet<String>,
+    open: Mutex<HashSet<String>>,
 }
 impl Blocks {
     /// `cache` is where blocks persist between launches; `None` keeps them in
@@ -148,17 +148,13 @@ impl Blocks {
         Ok(Self {
             source,
             opener,
-            open: HashSet::new(),
+            open: Mutex::default(),
         })
     }
     /// Open one archive, or reuse the revision already open under `key`. The
     /// key carries the catalog's revision id, so a changed file opens afresh.
-    pub fn open(&mut self, rt: &Runtime, key: &str, wanted: Wanted) -> Result<RangeStream<String>> {
-        self.opener
-            .wanted
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .insert(key.to_string(), wanted);
+    pub fn open(&self, rt: &Runtime, key: &str, wanted: Wanted) -> Result<RangeStream<String>> {
+        self.want(key, wanted);
         let key = key.to_string();
         let range = rt.block_on(async {
             let range = self.source.open("", &key).await?;
@@ -167,13 +163,41 @@ impl Blocks {
             range.warm_edges();
             Ok::<_, MediaError>(range)
         })?;
-        self.open.insert(key);
+        self.open
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(key);
         Ok(range)
+    }
+    /// Open one archive to copy it out whole. Reads what the block cache holds
+    /// without pushing anything out of it.
+    pub fn open_for_copy(
+        &self,
+        rt: &Runtime,
+        key: &str,
+        wanted: Wanted,
+    ) -> Result<RangeStream<String>> {
+        self.want(key, wanted);
+        Ok(rt.block_on(self.source.open_for_copy("", &key.to_string()))?)
+    }
+    fn want(&self, key: &str, wanted: Wanted) {
+        self.opener
+            .wanted
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(key.to_string(), wanted);
+    }
+    pub fn cached_bytes(&self) -> u64 {
+        self.source.disk_stats().map_or(0, |s| s.stored_bytes)
+    }
+    pub fn clear_cache(&self, rt: &Runtime) {
+        rt.block_on(self.source.clear_disk_cache());
     }
     /// Close every open revision, for a tree or session that is going away.
     /// With `wipe`, also delete the blocks kept on disk.
-    pub fn reset(&mut self, rt: &Runtime, wipe: bool) {
-        for key in self.open.drain() {
+    pub fn reset(&self, rt: &Runtime, wipe: bool) {
+        let mut open = self.open.lock().unwrap_or_else(PoisonError::into_inner);
+        for key in open.drain() {
             self.source.close("", &key);
         }
         self.opener
@@ -188,6 +212,7 @@ impl Blocks {
 }
 
 /// Blocking `Read + Seek` over a [`RangeStream`], for the ZIP parser.
+#[derive(Clone)]
 pub struct Cursor {
     rt: Arc<Runtime>,
     range: RangeStream<String>,
@@ -215,12 +240,15 @@ impl Read for Cursor {
     }
 }
 
+/// One open archive. Reading takes `&self`: each read works on its own copy of
+/// the cursor over the shared directory, so a prefetch never holds up the page
+/// the reader is waiting for.
 pub struct Stream {
     pub key: String,
     pub release: Release,
     pub chapters: Vec<(String, usize, usize)>,
     pub info: String,
-    cursor: Cursor,
+    archive: ZipArchive<Cursor>,
 }
 impl Stream {
     pub fn open(
@@ -229,9 +257,9 @@ impl Stream {
         rt: Arc<Runtime>,
         range: RangeStream<String>,
     ) -> Result<Self> {
-        let mut cursor = Cursor { rt, range, pos: 0 };
-        let release = Release::inspect(name, &mut cursor)?;
-        let info = embedded_info(&mut cursor).unwrap_or_default();
+        let mut archive = ZipArchive::new(Cursor { rt, range, pos: 0 })?;
+        let release = Release::from_archive(name, &archive)?;
+        let info = embedded_info(&mut archive).unwrap_or_default();
         let mut catalog = Catalog::build(vec![release]);
         let chapters = catalog
             .chapters
@@ -246,12 +274,11 @@ impl Stream {
             release: catalog.releases.remove(0),
             chapters,
             info,
-            cursor,
+            archive,
         })
     }
-    pub fn read(&mut self, page: usize) -> Result<Vec<u8>> {
-        self.cursor.rewind()?;
-        self.release.read_page(&mut self.cursor, page)
+    pub fn read(&self, page: usize) -> Result<Vec<u8>> {
+        self.release.page_from(&mut self.archive.clone(), page)
     }
 }
 
@@ -265,9 +292,7 @@ struct ComicInfo {
     genre: String,
     summary: String,
 }
-pub fn embedded_info(mut source: impl Seek + Read) -> Result<String> {
-    source.rewind()?;
-    let mut zip = zip::ZipArchive::new(source)?;
+fn embedded_info<R: Read + Seek>(zip: &mut ZipArchive<R>) -> Result<String> {
     let idx = zip
         .file_names()
         .position(|name| {
@@ -314,7 +339,7 @@ fn comic_info_is_optional_and_bounded() -> Result<()> {
         z.start_file("page.jpg", SimpleFileOptions::default())?;
         z.start_file("volume/ComicInfo.xml", SimpleFileOptions::default())?;
         z.write_all(xml.as_bytes())?;
-        embedded_info(z.finish()?)
+        embedded_info(&mut ZipArchive::new(z.finish()?)?)
     };
     assert_eq!(
         read(
@@ -349,7 +374,7 @@ fn pages_read_through_split_blocks() -> Result<()> {
         Arc::new(MemoryBlocks::new("r1", blocks)),
         1 << 20,
     );
-    let mut s = Stream::open("k".into(), "Vol 1.cbz".into(), rt, range)?;
+    let s = Stream::open("k".into(), "Vol 1.cbz".into(), rt, range)?;
     assert_eq!(s.release.pages.len(), 2);
     assert_eq!(s.info, "A");
     assert_eq!(s.read(0)?, vec![1; 3000]);

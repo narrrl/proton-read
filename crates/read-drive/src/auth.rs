@@ -12,7 +12,7 @@ use proton_sdk::{
 use serde::{Deserialize, Serialize};
 use std::{
     collections::HashMap,
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, PoisonError, RwLock},
 };
 
 pub trait Vault: Send + Sync {
@@ -105,12 +105,17 @@ impl Account {
         }
     }
 }
+impl Account {
+    /// Stop saving refreshed tokens. Signing out calls this itself: a request
+    /// still running elsewhere may hold the account a little longer.
+    fn retire(&self) {
+        *self.active.lock().unwrap_or_else(PoisonError::into_inner) = false;
+        self.session.http().set_on_tokens_refreshed(|_| {});
+    }
+}
 impl Drop for Account {
     fn drop(&mut self) {
-        if let Ok(mut live) = self.active.lock() {
-            *live = false;
-        }
-        self.session.http().set_on_tokens_refreshed(|_| {});
+        self.retire();
     }
 }
 
@@ -182,8 +187,8 @@ fn login_failure(error: &LoginError) -> String {
 
 pub struct Auth {
     pub vault: Arc<dyn Vault>,
-    pub account: Option<Account>,
-    pending: Option<Step>,
+    account: RwLock<Option<Arc<Account>>>,
+    pending: Mutex<Option<Step>>,
 }
 impl Auth {
     pub fn restore(vault: Arc<dyn Vault>) -> Result<Self> {
@@ -198,21 +203,33 @@ impl Auth {
         };
         Ok(Self {
             vault,
-            account,
-            pending: None,
+            account: RwLock::new(account.map(Arc::new)),
+            pending: Mutex::new(None),
         })
     }
-    pub fn cancel(&mut self) {
-        self.pending = None;
+    pub fn account(&self) -> Option<Arc<Account>> {
+        self.account
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
     }
-    pub async fn login(&mut self, username: &str, password: &str, answer: &str) -> Result<String> {
-        ensure!(self.account.is_none(), "Sign out first");
-        let result = match self.pending.take() {
+    fn wait_for(&self, step: Option<Step>) -> Option<Step> {
+        std::mem::replace(
+            &mut *self.pending.lock().unwrap_or_else(PoisonError::into_inner),
+            step,
+        )
+    }
+    pub fn cancel(&self) {
+        self.wait_for(None);
+    }
+    pub async fn login(&self, username: &str, password: &str, answer: &str) -> Result<String> {
+        ensure!(self.account().is_none(), "Sign out first");
+        let result = match self.wait_for(None) {
             Some(Step::SecondFactor(p)) => p.second_factor(answer).await,
             Some(Step::MailboxPassword(p)) => match p.mailbox_password(answer).await {
                 Ok(unlocked) => return self.finish(unlocked).await,
                 Err(error) => {
-                    self.pending = Some(Step::MailboxPassword(p));
+                    self.wait_for(Some(Step::MailboxPassword(p)));
                     anyhow::bail!("Mailbox unlock failed. {}", login_failure(&error))
                 }
             },
@@ -233,14 +250,14 @@ impl Auth {
             }
             Ok(step) => {
                 let code = matches!(step, Step::SecondFactor(_));
-                self.pending = Some(step);
+                self.wait_for(Some(step));
                 Ok(if code { "code" } else { "mailbox" }.into())
             }
             Err(LoginError::HumanVerification(h)) => Ok(h.verification_url()),
             Err(error) => anyhow::bail!("{}", login_failure(&error)),
         }
     }
-    async fn finish(&mut self, login: login::Unlocked) -> Result<String> {
+    async fn finish(&self, login: login::Unlocked) -> Result<String> {
         let stored = StoredSession::capture(
             login.resume_parameters().await,
             login
@@ -250,14 +267,24 @@ impl Auth {
                 .collect::<Result<_>>()?,
         );
         self.vault.put(ACCOUNT, &serde_json::to_string(&stored)?)?;
-        self.account = Some(Account::attach(login.session, stored, self.vault.clone()));
+        *self.account.write().unwrap_or_else(PoisonError::into_inner) = Some(Arc::new(
+            Account::attach(login.session, stored, self.vault.clone()),
+        ));
         Ok("done".into())
     }
-    pub async fn logout(&mut self) -> Result<()> {
-        self.pending = None;
-        let session = self.account.take().map(|a| a.session.clone());
+    pub async fn logout(&self) -> Result<()> {
+        self.cancel();
+        let account = self
+            .account
+            .write()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
+        if let Some(account) = &account {
+            account.retire();
+        }
         self.vault.forget(ACCOUNT)?;
-        if let Some(session) = session {
+        if let Some(account) = account {
+            let session = account.session.clone();
             let _ = tokio::time::timeout(std::time::Duration::from_secs(8), session.end()).await;
         }
         Ok(())

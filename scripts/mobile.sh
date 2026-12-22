@@ -41,7 +41,19 @@ case "${1:-bindings}" in
     "${GRADLE:-gradle8}" -p android --no-daemon --no-configuration-cache assembleRelease ;;
   ios)
     ios_project aarch64-apple-ios aarch64-apple-ios-sim
-    xcodebuild -project ios/ProtonRead.xcodeproj -scheme ProtonRead -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' ARCHS=arm64 CODE_SIGNING_ALLOWED=NO build ;;
+    xcodebuild -project ios/ProtonRead.xcodeproj -scheme ProtonRead -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+      -derivedDataPath ios/build/DerivedData ARCHS=arm64 CODE_SIGNING_ALLOWED=NO build ;;
+  # Start the build of `ios` in a simulator and fail if it does not stay up.
+  ios-launch)
+    device="$(xcrun simctl list devices available | sed -nE 's/^ +iPhone.*\(([0-9A-F-]{36})\).*/\1/p' | head -n1)"
+    [ -n "$device" ] || { echo "No iPhone simulator is installed" >&2; exit 1; }
+    xcrun simctl bootstatus "$device" -b >/dev/null
+    xcrun simctl install "$device" ios/build/DerivedData/Build/Products/Debug-iphonesimulator/ProtonRead.app
+    pid="$(xcrun simctl launch "$device" io.narl.protonread | sed 's/.*: //')"
+    sleep 20
+    mkdir -p dist
+    xcrun simctl io "$device" screenshot dist/ios-launch.png
+    kill -0 "$pid" || { echo "The app stopped after its start" >&2; exit 1; } ;;
   # Unsigned: SideStore and AltStore re-sign it with the viewer's own Apple ID.
   ipa)
     ios_project aarch64-apple-ios
@@ -54,5 +66,5 @@ case "${1:-bindings}" in
     cp -R ios/build/DerivedData/Build/Products/Release-iphoneos/ProtonRead.app "$stage/Payload/"
     rm -f "dist/proton-read-$version-ios.ipa"
     (cd "$stage" && zip -qry "../../../dist/proton-read-$version-ios.ipa" Payload) ;;
-  *) echo "Usage: scripts/mobile.sh [bindings|android|android-release|ios|ipa]" >&2; exit 1 ;;
+  *) echo "Usage: scripts/mobile.sh [bindings|android|android-release|ios|ios-launch|ipa]" >&2; exit 1 ;;
 esac
