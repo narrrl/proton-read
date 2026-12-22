@@ -33,9 +33,15 @@ cd android && gradle8 --no-daemon testDebugUnitTest
 The APK is `android/app/build/outputs/apk/debug/app-debug.apk`. It is a separate app, **Proton Read
 Debug**, and installs beside the release. The tests run under Robolectric, without a phone.
 
-On a test device:
+On a test device. The TLS check needs a native library with the probe in it, which normal builds leave
+out:
 
 ```sh
+cargo ndk --platform 30 -t arm64-v8a -t x86_64 -o android/app/build/generated/jni \
+  build --locked --release -p read-bridge \
+  --config 'profile.release.package.read-bridge.debug-assertions=true' \
+  --config 'profile.release.package.read-drive.debug-assertions=true'
+(cd android && gradle8 --no-daemon installDebug)
 # TLS to the Drive API, without signing in. Any HTTP answer is a pass.
 adb shell am instrument -w io.narl.protonread.debug/io.narl.protonread.DriveTlsCheck
 # List My files and devices with the saved session. Reports only a status.
@@ -51,8 +57,9 @@ when upgrading that crate.
 macOS, Xcode, XcodeGen and the targets `aarch64-apple-ios` and `aarch64-apple-ios-sim`.
 
 ```sh
-scripts/mobile.sh ios    # unsigned simulator build
-scripts/mobile.sh ipa    # unsigned device build in dist/
+scripts/mobile.sh ios         # unsigned simulator build
+scripts/mobile.sh ios-launch  # start that build in a simulator, with a screenshot in dist/
+scripts/mobile.sh ipa         # unsigned device build in dist/
 ```
 
 Without a Mac, run the Check workflow on a branch. It builds both and keeps the debug APK and the

@@ -721,7 +721,7 @@ final class ReadModel {
         worker.stopDownloads()
         guard synced != nil, !syncing else { return }
         var task = UIBackgroundTaskIdentifier.invalid
-        let end = {
+        let end: @MainActor @Sendable () -> Void = {
             if task != .invalid { UIApplication.shared.endBackgroundTask(task); task = .invalid }
         }
         task = UIApplication.shared.beginBackgroundTask(expirationHandler: end)
