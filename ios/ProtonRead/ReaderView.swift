@@ -253,7 +253,7 @@ struct ReaderView: View {
                 SliderPreview(model: model, place: Place(release: page.place.release, page: UInt32(shown)))
             }
             HStack {
-                Button { contents = true } label: { Image(systemName: "list.bullet").frame(width: 44, height: 44) }
+                Button { model.refreshBook(); contents = true } label: { Image(systemName: "list.bullet").frame(width: 44, height: 44) }
                     .accessibilityLabel("Contents")
                 Button { pages = true } label: { Image(systemName: "square.grid.3x3").frame(width: 44, height: 44) }
                     .accessibilityLabel("All pages")

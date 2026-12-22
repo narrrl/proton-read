@@ -1,0 +1,33 @@
+name: Bug report
+description: Something does not work as it should
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Please leave out passwords and share links. Anyone with a link can open what it shares.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+      description: Include the steps that lead there, and any message the app showed.
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      options: [Android, iOS or iPadOS]
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: App version, device and system version
+      placeholder: 0.9.0, Pixel 8, Android 16
+    validations:
+      required: true
+  - type: dropdown
+    id: source
+    attributes:
+      label: Where was the book?
+      options: [My Drive or a device backup, A share link, A file on the device, Does not matter]

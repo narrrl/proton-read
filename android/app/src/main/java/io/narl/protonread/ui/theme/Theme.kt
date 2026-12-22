@@ -64,7 +64,7 @@ internal val DarkPalette = ReadPalette(
     light = false,
 )
 
-/** The light page from PLAN.md: #FAF9FC with #1B1340 ink. */
+/** The light page from docs/PLAN.md: #FAF9FC with #1B1340 ink. */
 internal val LightPalette = ReadPalette(
     background = Color(0xFFFAF9FC),
     surface = Color(0xFFFFFFFF),

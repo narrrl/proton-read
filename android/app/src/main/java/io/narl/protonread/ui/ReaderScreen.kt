@@ -193,7 +193,7 @@ internal fun ReaderScreen(model: ShelfModel, settings: Settings) {
             enter = fadeIn() + slideInVertically { it / 2 }, exit = fadeOut() + slideOutVertically { it / 2 }) {
             BottomChrome(book, page, strip, stripState, ::jump,
                 thumb = model::thumb, free = model.previewsAreFree(page.place.release),
-                onContents = { contents = true }, onPages = { pages = true }, onDisplay = { display = true })
+                onContents = { model.refreshBook(); contents = true }, onPages = { pages = true }, onDisplay = { display = true })
         }
     }
 

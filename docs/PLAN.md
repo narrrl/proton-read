@@ -4,13 +4,11 @@ A private bookshelf for the books, comics and manga you keep in Proton Drive. Op
 
 **Proposal for 1.0 · Android phones and tablets, iPhone and iPad.** Ship both mobile clients together. Publish a Windows and Linux preview only if the experiment below clears its cost and quality gates. This is a new, unofficial community client in the Rust suite. It supplies no catalog of books.
 
-[Open the interactive design study](design.html) locally in a browser. Try continuing a manga, changing direction, opening a novel and adjusting type. All titles and pages are fictional. The study explores interaction and visual hierarchy. See the [working preview and build instructions](README.md) for implementation status.
+[Open the interactive design study](design.html) locally in a browser. Try continuing a manga, changing direction, opening a novel and adjusting type. All titles and pages are fictional. The study explores interaction and visual hierarchy.
 
-## Implementation checkpoint
+## Status
 
-- **Local reading** has a Rust mixed-release catalog, SQLite import library, UniFFI interface, Compose and SwiftUI clients, and a separate browser test harness. Mobile uses app-private copies with a cover grid, a Continue shortcut, zoom and pan, archive-specific bookmarks, import progress and confirmed series removal. The library stores serialized archive manifests and reconstructs chapter mappings on open.
-- **Drive** uses a shared Rust block reader. Android previews account folders, devices and public shares as independent catalogs. iOS still needs the catalog screens.
-- **Next gate** is a real Android and iPhone import, kill and resume run plus a live protected share across a volume boundary. Measure cold open, transfer bytes and image memory. Verify removal and import progress on large collections. Measure the cost of rebuilding visible cover thumbnails and test wide spreads next. Live account verification, encrypted saves, sync, EPUB and PDF remain open.
+This is the original plan, kept for the reasoning behind the product. Offline copies, sync, PDF and Open in Read have shipped. EPUB has not. The [user guide](USER_GUIDE.md) describes what the apps do now, and the [changelog](../CHANGELOG.md) when each part arrived.
 
 ## Product decisions
 

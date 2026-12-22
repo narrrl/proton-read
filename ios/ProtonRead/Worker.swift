@@ -258,7 +258,8 @@ final class LibraryWorker: @unchecked Sendable {
             let (frame, actual) = try self.frameAt(place, ahead: ahead)
             return Rendered(frame: frame, image: try frame.draw(in: box), place: actual, partner: nil, next: frame.next)
         }
-        return ahead ? try await run(aheadQueue, work) : try await run(pageQueue, work)
+        if ahead { return try await run(aheadQueue, work) }
+        return try await run(pageQueue, work)
     }
     func sharper(_ page: Rendered, in box: CGSize) async -> CGImage? {
         let image = try? await run(aheadQueue) { try page.frame.draw(in: box) }

@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.9.0
+
+- Offline copies: save a file or a whole Drive series, pause and continue, over Wi-Fi only unless you allow more. An interrupted download continues where it stopped. The Library has an Offline filter.
+- Sync across devices: places, read marks and bookmarks of Drive series travel through your own Drive. It is off until you turn it on in Settings, and the synced files can be deleted there.
+- PDF files, imported or from Drive.
+- Open in Read: open or share CBZ, ZIP and PDF files from other apps. The app suggests the series name.
+- Page turns follow the finger and slide into place. Settings can turn the motion off, and so does the system's reduced motion setting.
+- A preview above the page slider, and a grid of all pages.
+- Mark chapters, files and series as read or unread. Finished series leave the Shelf and have their own filter.
+- The Continue button stays in view on a series, and chapters are grouped by volume. Long strips can be zoomed.
+- Faster: pages, covers and scans no longer wait for each other, covers of Drive series are kept on the device, and pages are decoded for the size of the screen and again when zoomed.
+- Android: importing files works. In earlier versions every import, the sample comic included, failed with "Permission denied".
+- iOS: error messages are readable text.
+- New icon.
+
 ## 0.4.0
 
 - iOS: a Sources tab to sign in to Proton Drive (with mailbox password, authenticator code and human verification), add Drive folders and device backups, and add public share links. Drive series appear on the shelf and in the library, and open in the reader like local ones.

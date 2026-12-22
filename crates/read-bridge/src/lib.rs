@@ -150,9 +150,9 @@ impl Bookshelf {
         let detail = if s.started {
             label(&s, s.resume)
         } else if !s.catalog.chapters.is_empty() {
-            format!("{} chapters", s.catalog.chapters.len())
+            count(s.catalog.chapters.len(), "chapter")
         } else {
-            format!("{} files", s.catalog.releases.len())
+            count(s.catalog.releases.len(), "file")
         };
         Ok(ShelfEntry {
             detail,
@@ -220,6 +220,11 @@ fn release_label(s: &Session, release: usize) -> String {
         .unwrap_or_else(|| r.file.clone())
 }
 
+/// "1 page", "7 pages".
+fn count(n: usize, noun: &str) -> String {
+    format!("{n} {noun}{}", if n == 1 { "" } else { "s" })
+}
+
 fn label(s: &Session, p: Position) -> String {
     let r = &s.catalog.releases[p.release];
     if let Some(i) = s.chapter(p) {
@@ -264,7 +269,7 @@ fn book(s: &Session) -> Book {
                 .unwrap_or_default();
             Item {
                 label: format!("Chapter {}", ch.number),
-                detail: format!("{} pages", v.end - v.start),
+                detail: count(v.end - v.start, "page"),
                 place: Place {
                     release: v.release as u32,
                     page: v.start as u32,

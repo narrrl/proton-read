@@ -366,6 +366,14 @@ final class ReadModel {
         }
     }
 
+    /// Read marks and the current chapter as of this page, for the contents sheet.
+    func refreshBook() {
+        let id = opened?.id
+        Task { @MainActor in
+            if let fresh = await worker.book(), opened?.id == id { book = fresh }
+        }
+    }
+
     private func clearPages() {
         loadTask?.cancel()
         prefetchTask?.cancel()

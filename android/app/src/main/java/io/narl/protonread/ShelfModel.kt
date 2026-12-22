@@ -799,6 +799,18 @@ internal class ShelfModel(private val app: Application) : AndroidViewModel(app) 
 
     // Leaving.
 
+    /** Read marks and the current chapter as of this page, for the contents sheet. */
+    fun refreshBook() {
+        val id = remoteId
+        val session = reader
+        viewModelScope.launch {
+            val fresh = withContext(Dispatchers.IO) {
+                runCatching { if (id != null) drive.book(id) else session?.book() }.getOrNull()
+            } ?: return@launch
+            if (remoteId == id && reader === session) book = fresh
+        }
+    }
+
     fun closeReader() {
         loadJob?.cancel()
         prefetchJob?.cancel()

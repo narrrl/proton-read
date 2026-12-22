@@ -1,3 +1,7 @@
+# Notices
+
+The Rust crates of Proton Read are under the MIT license in `LICENSE`, the Android and iOS apps under GPL-3.0-or-later. The following work by others, or from sibling projects, is included.
+
 Portions of the account, verification and mobile secret storage code are adapted from Proton Stream (https://github.com/narrrl/proton-stream), under the following license.
 
 MIT License
