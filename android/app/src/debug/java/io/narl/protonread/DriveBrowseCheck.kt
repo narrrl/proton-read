@@ -5,8 +5,6 @@ import android.app.Instrumentation
 import android.os.Bundle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
-import uniffi.read_bridge.Drive
-import java.io.File
 
 /** Explicit debug-only smoke test. Never log names, IDs, secrets or SDK errors. */
 class DriveBrowseCheck : Instrumentation() {
@@ -19,8 +17,7 @@ class DriveBrowseCheck : Instrumentation() {
         val result = try {
             runBlocking(Dispatchers.IO) {
                 val app = targetContext.applicationContext
-                DriveRuntime.start(app)
-                Drive(File(app.noBackupFilesDir, "catalogs.sqlite3").path, KeystoreSecretStore(app)).use { drive ->
+                DriveRuntime.drive(app).let { drive ->
                     when {
                         drive.username().isEmpty() -> "signed out"
                         drive.folders("").none { it.kind == "Drive" } -> "missing root"

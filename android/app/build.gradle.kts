@@ -80,6 +80,7 @@ dependencies {
     implementation("androidx.tracing:tracing:1.2.0")
     implementation("androidx.activity:activity-compose:1.11.0")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.9.4")
+    implementation("androidx.work:work-runtime:2.10.5")
     implementation("net.java.dev.jna:jna:5.17.0") { artifact { type = "aar" } }
     implementation(platform("androidx.compose:compose-bom:2026.06.00"))
     implementation("androidx.compose.ui:ui")

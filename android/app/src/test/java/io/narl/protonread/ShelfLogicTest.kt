@@ -60,9 +60,41 @@ class ShelfLogicTest {
         assertEquals(0, sliderPage(0f, 1))
     }
 
-    @Test fun samplingKeepsPagesUnderTheLimit() {
-        assertEquals(1, sampleFor(1000, 1500, 3072))
-        assertEquals(2, sampleFor(4000, 6000, 3072))
-        assertEquals(4, sampleFor(4000, 12000, 3072))
+    @Test fun pagesAreDecodedForTheScreenAndNeverEnlarged() {
+        assertEquals(1080 to 1620, fitted(2000, 3000, 1080, 2400))
+        assertEquals(720 to 1080, fitted(2000, 3000, 2400, 1080))
+        assertEquals(600 to 900, fitted(600, 900, 1080, 2400))
+        // A PDF has no pixels of its own, so it always fills the box.
+        assertEquals(1080 to 1620, fitted(200, 300, 1080, 2400, enlarge = true))
+        // A very tall strip gives up width rather than memory.
+        val (w, h) = fitted(1600, 40000, 1440, Int.MAX_VALUE)
+        assertTrue(w.toLong() * h * 4 <= 49L * 1024 * 1024)
+        assertEquals(25.0, h.toDouble() / w, 0.1)
+    }
+
+    @Test fun finishedSeriesLeaveTheShelfAndKeepTheirFilter() {
+        val all = listOf(
+            title("Done", true, updated = 30).copy(finished = true),
+            title("Marked", false, added = 9, source = "s1").copy(finished = true, saved = 2),
+            title("Open", true, updated = 20),
+            title("New", false, added = 1, source = "s1"),
+        )
+        val shelves = shelvesOf(all)
+        assertEquals("Open", shelves.hero?.name)
+        assertTrue(shelves.reading.isEmpty())
+        assertEquals(listOf("New"), shelves.recent.map { it.name })
+        fun names(p: Progress) = filterTitles(all, "", p, "", Sort.Name).map { it.name }
+        assertEquals(listOf("Done", "Marked"), names(Progress.Finished))
+        assertEquals(listOf("Open"), names(Progress.Reading))
+        assertEquals(listOf("New"), names(Progress.Unread))
+        // Imported files are always here; Drive series once something is saved.
+        assertEquals(listOf("Done", "Marked", "Open"), names(Progress.Offline))
+        assertEquals("Finished", all[0].caption)
+    }
+
+    @Test fun sizesReadLikeStorageSettings() {
+        assertEquals("0 MB", sizeLabel(0))
+        assertEquals("1 KB", sizeLabel(12))
+        assertEquals("48 MB", sizeLabel(48_900_000))
     }
 }

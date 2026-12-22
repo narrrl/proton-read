@@ -1,5 +1,6 @@
 package io.narl.protonread.ui
 
+import android.text.format.DateUtils
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -15,11 +16,18 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import io.narl.protonread.Paper
+import io.narl.protonread.Progress
+import io.narl.protonread.Settings
 import io.narl.protonread.ShelfModel
 import io.narl.protonread.Spread
 import io.narl.protonread.Tab
+import io.narl.protonread.Turn
+import io.narl.protonread.sizeLabel
 import io.narl.protonread.ui.theme.Pill
 import io.narl.protonread.ui.theme.ThemeMode
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import uniffi.read_bridge.Storage
 
 @Composable
 internal fun SettingsScreen(model: ShelfModel) {
@@ -48,6 +56,10 @@ internal fun SettingsScreen(model: ShelfModel) {
                 Text("Auto shows two pages in landscape on wide screens. Covers and landscape pages stay single.",
                     Modifier.padding(horizontal = 16.dp, vertical = 4.dp), style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Label("Page turn")
+                Padded { Choice(Turn.entries.map { it.label }, settings.turn.ordinal) { i ->
+                    update { it.copy(turn = Turn.entries[i]) }
+                } }
                 Label("Page background")
                 Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -70,6 +82,8 @@ internal fun SettingsScreen(model: ShelfModel) {
                     update { it.copy(keepAwake = v) }
                 }
             }
+            Group("Offline reading") { Offline(model, settings) }
+            Group("Sync") { SyncSettings(model) }
             Group("Account") {
                 ListItem(
                     headlineContent = { Text(model.username.ifEmpty { "Not signed in" }) },
@@ -113,6 +127,62 @@ internal fun SettingsScreen(model: ShelfModel) {
             confirmButton = { TextButton({ notices = false }) { Text("Close") } },
         )
     }
+}
+
+@Composable
+private fun Offline(model: ShelfModel, settings: Settings) {
+    var storage by remember { mutableStateOf<Storage?>(null) }
+    var cleared by remember { mutableIntStateOf(0) }
+    LaunchedEffect(cleared, model.downloads) {
+        storage = withContext(Dispatchers.IO) { runCatching { model.drive.storage() }.getOrNull() }
+    }
+    Toggle("Save over Wi-Fi only", "Off: saving also uses mobile data.", settings.wifiOnly, model::setWifiOnly)
+    val moving = model.downloads.count { it.state == "queued" || it.state == "running" }
+    val stopped = model.downloads.count { it.state == "paused" || it.state == "failed" }
+    Entry("Saved files", "${model.downloads.count { it.state == "saved" }} files, ${sizeLabel(storage?.saved?.toLong() ?: 0)}") {
+        model.progress = Progress.Offline; model.tab = Tab.Library
+    }
+    if (moving > 0) Entry("Pause saving", if (moving == 1) "1 file to go" else "$moving files to go") { model.pauseDownloads() }
+    else if (stopped > 0) Entry("Continue saving", if (stopped == 1) "1 file stopped" else "$stopped files stopped") { model.resumeDownloads() }
+    Entry("Clear cache", "${sizeLabel(storage?.cache?.toLong() ?: 0)} of pages and covers. Saved files stay.") {
+        model.runJob({ model.drive.clearCache() }) { cleared++; model.say("Cache cleared") }
+    }
+}
+
+@Composable
+private fun SyncSettings(model: ShelfModel) {
+    var deleting by remember { mutableStateOf(false) }
+    val time = model.synced
+    if (model.username.isEmpty()) {
+        Entry("Sync across devices", "Sign in to Proton Drive first.") { model.tab = Tab.Sources }
+        return
+    }
+    Toggle("Sync across devices",
+        "Keeps places, read marks and bookmarks of Drive series in a small encrypted file in your own Drive.",
+        time != null) { model.setSync(it) }
+    if (time != null) Entry(if (model.syncing) "Syncing…" else "Sync now",
+        if (time == 0L) "Not synced yet" else "Last synced " +
+            DateUtils.getRelativeTimeSpanString(time, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS)) {
+        model.sync(quiet = false)
+    }
+    Entry("Delete synced data", "Turns sync off and moves its files in Drive to the trash.") { deleting = true }
+    if (deleting) AlertDialog(
+        onDismissRequest = { deleting = false },
+        title = { Text("Delete synced data?") },
+        text = { Text("The sync files of all your devices move to Drive's trash. Places and bookmarks stay on each device.") },
+        confirmButton = { Button({ deleting = false; model.deleteSynced() }) { Text("Delete") } },
+        dismissButton = { TextButton({ deleting = false }) { Text("Cancel") } },
+    )
+}
+
+@Composable
+private fun Entry(title: String, detail: String, onClick: () -> Unit) {
+    ListItem(
+        headlineContent = { Text(title) },
+        supportingContent = { Text(detail) },
+        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+        modifier = Modifier.clickable(onClick = onClick),
+    )
 }
 
 @Composable

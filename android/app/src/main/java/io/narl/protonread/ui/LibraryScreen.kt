@@ -19,6 +19,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -34,6 +35,7 @@ import io.narl.protonread.Title
 import io.narl.protonread.filterTitles
 import io.narl.protonread.ui.theme.LocalBrand
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun LibraryScreen(model: ShelfModel) {
     val shown = remember(model.titles, model.query, model.progress, model.source, model.sort) {
@@ -89,7 +91,7 @@ internal fun LibraryScreen(model: ShelfModel) {
             }
         }
         val filtered = model.query.isNotBlank() || model.progress != Progress.All || model.source.isNotEmpty()
-        when {
+        PullToRefreshBox(model.refreshing, model::rescan, Modifier.fillMaxSize()) { when {
             !model.loaded -> LazyVerticalGrid(GridCells.Adaptive(116.dp), contentPadding = PaddingValues(16.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)) { items(6) { SkeletonTile() } }
             shown.isEmpty() && filtered -> EmptyState("Nothing matches", "Try another search or clear the filters.") {
@@ -107,7 +109,7 @@ internal fun LibraryScreen(model: ShelfModel) {
             ) {
                 items(shown, key = { it.key }) { t -> Tile(model, t, "library") }
             }
-        }
+        } }
     }
 }
 
@@ -120,15 +122,16 @@ private fun ListRow(model: ShelfModel, t: Title) {
             headlineContent = { Text(t.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
             supportingContent = {
                 Column {
-                    Text(if (t.started) t.resumeLabel else t.detail, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(t.caption, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(t.sourceName, style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (t.started && t.percent > 0) ProgressLine(t.percent, Modifier.padding(top = 6.dp).widthIn(max = 220.dp))
+                    if (t.reading && t.percent > 0) ProgressLine(t.percent, Modifier.padding(top = 6.dp).widthIn(max = 220.dp))
                 }
             },
             leadingContent = { Cover(model, t, Modifier.width(52.dp).sharedCover("library/${t.key}")) },
             trailingContent = {
-                if (t.started && t.percent > 0) Text("${t.percent}%", color = LocalBrand.current.highlight,
+                if (t.finished) Icon(Icons.Default.Check, null, tint = LocalBrand.current.highlight)
+                else if (t.started && t.percent > 0) Text("${t.percent}%", color = LocalBrand.current.highlight,
                     style = MaterialTheme.typography.labelMedium)
             },
             colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.background),
