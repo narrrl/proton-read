@@ -203,7 +203,10 @@ struct ReaderView: View {
             .scrollTargetLayout()
             .containerRelativeFrame(.horizontal) { length, _ in length * stripZoom }
         }
-        .onTapGesture(count: 2) { withAnimation(.snappy) { stripZoom = stripZoom > 1 ? 1 : 2 } }
+        .onTapGesture(count: 2) {
+            withAnimation(.snappy) { stripZoom = stripZoom > 1 ? 1 : 2 }
+            stripStart = stripZoom
+        }
         .simultaneousGesture(MagnifyGesture()
             .onChanged { stripZoom = min(3, max(1, stripStart * $0.magnification)) }
             .onEnded { _ in stripStart = stripZoom })

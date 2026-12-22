@@ -178,7 +178,7 @@ struct ContentRows: View {
     }
 
     var body: some View {
-        let parts = parts
+        let parts = self.parts
         if parts.isEmpty {
             Text(tab == .bookmarks ? "Bookmark a page while reading to find it here."
                  : "No chapter labels found. Open Volumes to read whole files.")
