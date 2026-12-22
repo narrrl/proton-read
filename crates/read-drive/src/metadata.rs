@@ -88,28 +88,29 @@ impl Cloud {
     }
     pub fn matching(&self, key: &str) -> Result<Option<Match>> {
         let data: Option<Vec<u8>> = self
-            .db
+            .db()
             .query_row("SELECT data FROM matches WHERE id=?1", [key], |r| r.get(0))
             .optional()?;
         Ok(data.map(|d| serde_json::from_slice(&d)).transpose()?)
     }
     pub fn choose(&self, key: &str, selection: Option<Match>) -> Result<()> {
         if let Some(m) = selection {
-            self.db.execute(
+            self.db().execute(
                 "INSERT OR REPLACE INTO matches VALUES(?1,?2)",
                 params![key, serde_json::to_vec(&m)?],
             )?;
         } else {
-            self.db.execute("DELETE FROM matches WHERE id=?1", [key])?;
+            self.db()
+                .execute("DELETE FROM matches WHERE id=?1", [key])?;
         }
         Ok(())
     }
     pub fn artwork(&self, key: &str) -> Result<Vec<u8>> {
-        if let Some(bytes) = self
-            .db
+        let known: Option<Vec<u8>> = self
+            .db()
             .query_row("SELECT bytes FROM artwork WHERE id=?1", [key], |r| r.get(0))
-            .optional()?
-        {
+            .optional()?;
+        if let Some(bytes) = known {
             return Ok(bytes);
         }
         let Some(m) = self.matching(key)? else {
@@ -129,7 +130,7 @@ impl Cloud {
             }
             Ok::<_, anyhow::Error>(bytes)
         })?;
-        self.db.execute(
+        self.db().execute(
             "INSERT OR REPLACE INTO artwork VALUES(?1,?2)",
             params![key, bytes],
         )?;

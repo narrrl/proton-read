@@ -2488,6 +2488,7 @@ dependencies = [
  "anyhow",
  "jni",
  "read-app",
+ "read-core",
  "read-drive",
  "rustls-platform-verifier",
  "thiserror 2.0.21",
@@ -2510,6 +2511,7 @@ version = "0.4.0"
 dependencies = [
  "anyhow",
  "async-trait",
+ "futures-util",
  "proton-base-rs",
  "proton-drive-rs",
  "proton-drive-tree-rs",

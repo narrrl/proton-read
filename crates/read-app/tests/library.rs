@@ -10,8 +10,8 @@ fn import(lib: &mut Library, dir: &Path, name: &str, pages: &[&str]) {
         zip.write_all(page.as_bytes()).unwrap();
     }
     zip.finish().unwrap();
-    lib.import("Harbor", name, tmp.path()).unwrap();
-    assert!(lib.import("Harbor", name, tmp.path()).is_err());
+    lib.import("Harbor", name, tmp.path(), 0).unwrap();
+    assert!(lib.import("Harbor", name, tmp.path(), 0).is_err());
     assert!(tmp.path().exists());
 }
 
@@ -57,7 +57,7 @@ fn bad_import_does_not_create_series() {
     let tmp = tempfile::tempdir().unwrap();
     let mut lib = Library::open(tmp.path()).unwrap();
     let file = tempfile::NamedTempFile::new_in(tmp.path()).unwrap();
-    assert!(lib.import("Broken", "bad.cbz", file.path()).is_err());
+    assert!(lib.import("Broken", "bad.cbz", file.path(), 0).is_err());
     assert!(lib.shelf().unwrap().is_empty());
 }
 
@@ -108,7 +108,7 @@ fn removal_is_scoped_and_cleanup_survives_restart() {
     lib.save(&s, s.resume, false).unwrap();
     let source = dir.join("unrelated.cbz");
     std::fs::copy(dir.join("1.cbz"), &source).unwrap();
-    lib.import("Other", "Harbor c1.cbz", &source).unwrap();
+    lib.import("Other", "Harbor c1.cbz", &source, 0).unwrap();
     lib.remove_series("Harbor").unwrap();
     assert!(source.exists());
     assert!(!dir.join("1.cbz").exists());
@@ -152,4 +152,86 @@ fn progress_fields_track_the_saved_place() {
     assert!(s.started);
     assert!(s.updated > 0);
     assert_eq!(s.resume, second);
+}
+
+#[test]
+fn read_marks_and_finishing() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let mut lib = Library::open(dir).unwrap();
+    import(&mut lib, dir, "Harbor v01.cbz", &["c1 1.jpg", "c2 1.jpg"]);
+    import(&mut lib, dir, "Harbor c3.cbz", &["1.jpg", "2.jpg"]);
+    let s = lib.session("Harbor").unwrap();
+    assert!(!s.finished && !s.chapter_read(0) && !s.release_read(0));
+    // A volume carries its chapters with it.
+    let keys = s.release_keys(0);
+    assert_eq!(keys, ["f:Harbor v01.cbz", "c:1", "c:2"]);
+    lib.mark_items("Harbor", &keys, true).unwrap();
+    let s = lib.session("Harbor").unwrap();
+    assert!(s.release_read(0) && s.chapter_read(1) && !s.chapter_read(2));
+    // Reaching the last page finishes the series, and paging back keeps it so.
+    let end = read_app::Position {
+        release: 1,
+        page: 1,
+    };
+    lib.save(&s, end, true).unwrap();
+    lib.save(&s, s.resume, true).unwrap();
+    let s = lib.session("Harbor").unwrap();
+    assert!(s.finished && s.chapter_read(2) && s.release_read(1));
+    // A new file is something to read again.
+    import(&mut lib, dir, "Harbor c4.cbz", &["1.jpg"]);
+    let s = lib.session("Harbor").unwrap();
+    assert!(!s.finished && s.started);
+    lib.mark_series("Harbor", true).unwrap();
+    assert!(lib.session("Harbor").unwrap().chapter_read(3));
+    lib.mark_series("Harbor", false).unwrap();
+    let s = lib.session("Harbor").unwrap();
+    assert!(!s.started && !s.finished && !s.chapter_read(0));
+}
+
+#[test]
+fn pdfs_are_stored_and_paged_but_not_decoded() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let mut lib = Library::open(dir).unwrap();
+    let file = tempfile::NamedTempFile::new_in(dir).unwrap();
+    assert!(
+        lib.import("Harbor", "Harbor v1.pdf", file.path(), 0)
+            .is_err()
+    );
+    lib.import("Harbor", "Harbor v1.pdf", file.path(), 3)
+        .unwrap();
+    let s = lib.session("Harbor").unwrap();
+    assert_eq!(s.pages(0), 3);
+    assert!(s.pdf(0).unwrap().exists());
+    assert!(s.read(s.resume).unwrap().is_empty());
+    let last = s.turn(s.turn(s.resume, true).unwrap(), true).unwrap();
+    assert_eq!(s.turn(last, true), None);
+    lib.save(&s, last, false).unwrap();
+    assert!(lib.session("Harbor").unwrap().finished);
+}
+
+/// The schema and rows of a 0.4.0 library.
+#[test]
+fn a_library_from_0_4_keeps_its_place_and_bookmarks() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    {
+        let mut lib = Library::open(dir).unwrap();
+        import(&mut lib, dir, "Harbor c1.cbz", &["1.jpg", "2.jpg", "3.jpg"]);
+        let s = lib.session("Harbor").unwrap();
+        let second = s.turn(s.resume, true).unwrap();
+        lib.save(&s, second, false).unwrap();
+        lib.set_bookmark(&s, second, true).unwrap();
+    }
+    let db = proton_base_rs::rusqlite::Connection::open(dir.join("library.sqlite3")).unwrap();
+    db.execute_batch(
+        "ALTER TABLE archive DROP COLUMN added; DROP TABLE seen; DROP TABLE finished; PRAGMA user_version=2;",
+    )
+    .unwrap();
+    drop(db);
+    let lib = Library::open(dir).unwrap();
+    let s = lib.session("Harbor").unwrap();
+    assert_eq!((s.resume.page, s.rtl, s.added), (1, false, 1));
+    assert_eq!(lib.bookmarks(&s).unwrap(), [s.resume]);
 }
