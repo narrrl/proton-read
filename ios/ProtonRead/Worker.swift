@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 
 /// Archive access, imports, Drive and image decoding, off the main actor.
