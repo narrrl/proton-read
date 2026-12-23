@@ -13,8 +13,8 @@ anyhow.workspace = true
 serde_json = "1"
 tiny_http = "0.12"
 uuid = { version = "1", features = ["v4"] }
-proton-drive-rs = { version = "0.17", optional = true }
-proton-sdk = { version = "0.17", optional = true }
+proton-drive-rs = { version = "0.18.0", optional = true }
+proton-sdk = { version = "0.18.0", optional = true }
 tokio = { version = "1", features = ["rt-multi-thread"], optional = true }
 
 [features]

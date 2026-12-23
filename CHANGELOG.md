@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- A connection that drops while several pages wait for the same key is tried again instead of failing the chapter (proton-sdk 0.18).
+- Dependencies with known vulnerabilities are updated.
+
 ## 0.9.0
 
 - Offline copies: save a file or a whole Drive series, pause and continue, over Wi-Fi only unless you allow more. An interrupted download continues where it stopped. The Library has an Offline filter.
