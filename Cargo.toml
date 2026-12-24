@@ -1,9 +1,6 @@
 [workspace]
 members = ["crates/read-core", "crates/read-local", "crates/read-app", "crates/read-bridge", "crates/read-drive"]
 resolver = "3"
-# A patched copy of a crates.io crate, applied by .cargo/config.toml; see
-# vendor/README.md.
-exclude = ["vendor"]
 
 [workspace.package]
 version = "0.9.1"

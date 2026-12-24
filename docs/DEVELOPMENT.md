@@ -16,8 +16,7 @@ cargo clippy --locked --workspace --features drive --all-targets -- -D warnings
 CI uses Rust 1.96, whose lints can differ from newer versions: `cargo +1.96 clippy …` shows the
 same result. The tests generate small archives. They need no account and no real books.
 
-`vendor/` holds a copy of rPGP with a faster S2K loop, applied by `.cargo/config.toml`. See
-[`vendor/README.md`](../vendor/README.md).
+`.cargo/config.toml` replaces rPGP by a fork with a faster S2K loop and says why.
 
 ## Android
 
