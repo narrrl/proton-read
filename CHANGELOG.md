@@ -1,9 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.9.1
 
 - A connection that drops while several pages wait for the same key is tried again instead of failing the chapter (proton-sdk 0.18).
-- Dependencies with known vulnerabilities are updated.
 
 ## 0.9.0
 
