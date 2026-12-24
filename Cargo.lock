@@ -2260,6 +2260,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "proton-auth-rs"
+version = "0.7.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bcec1a0271aad48782f84b40d3dcabfc7c7c1f4da7d12951abd3a8ad05a806bc"
+dependencies = [
+ "proton-sdk",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tracing",
+ "zeroize",
+]
+
+[[package]]
 name = "proton-base-rs"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2472,7 +2486,7 @@ dependencies = [
 
 [[package]]
 name = "read-app"
-version = "0.9.1"
+version = "0.9.2"
 dependencies = [
  "anyhow",
  "proton-base-rs",
@@ -2484,7 +2498,7 @@ dependencies = [
 
 [[package]]
 name = "read-bridge"
-version = "0.9.1"
+version = "0.9.2"
 dependencies = [
  "anyhow",
  "jni",
@@ -2498,7 +2512,7 @@ dependencies = [
 
 [[package]]
 name = "read-core"
-version = "0.9.1"
+version = "0.9.2"
 dependencies = [
  "anyhow",
  "regex",
@@ -2508,11 +2522,12 @@ dependencies = [
 
 [[package]]
 name = "read-drive"
-version = "0.9.1"
+version = "0.9.2"
 dependencies = [
  "anyhow",
  "async-trait",
  "futures-util",
+ "proton-auth-rs",
  "proton-base-rs",
  "proton-drive-rs",
  "proton-drive-tree-rs",
@@ -2532,7 +2547,7 @@ dependencies = [
 
 [[package]]
 name = "read-local"
-version = "0.9.1"
+version = "0.9.2"
 dependencies = [
  "anyhow",
  "proton-drive-rs",

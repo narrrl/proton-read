@@ -10,6 +10,7 @@ repository.workspace = true
 anyhow.workspace = true
 proton-drive-rs = "0.18.0"
 proton-sdk = "0.18.0"
+proton-auth-rs = { version = "0.7.2", features = ["session"] }
 proton-drive-tree-rs = "0.6.0"
 tokio = { version = "1", features = ["rt-multi-thread"] }
 serde.workspace = true

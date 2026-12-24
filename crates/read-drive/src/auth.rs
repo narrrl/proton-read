@@ -1,5 +1,6 @@
 // Adapted from Proton Stream's account module. See NOTICE.md.
 use anyhow::{Context, Result, ensure};
+use proton_auth_rs::{SecretStore, SessionKeeper};
 use proton_drive_rs::ProtonDriveClient;
 use proton_sdk::{
     account::KeyPassphrases,
@@ -19,6 +20,25 @@ pub trait Vault: Send + Sync {
     fn put(&self, key: &str, value: &str) -> Result<()>;
     fn load(&self, key: &str) -> Result<Option<String>>;
     fn forget(&self, key: &str) -> Result<()>;
+}
+
+/// The app's vault, as the shared session keeper takes it.
+struct VaultStore(Arc<dyn Vault>);
+
+impl SecretStore for VaultStore {
+    fn set(&self, key: &str, value: &str) -> proton_auth_rs::Result<()> {
+        self.0.put(key, value).map_err(refused)
+    }
+    fn get(&self, key: &str) -> proton_auth_rs::Result<Option<String>> {
+        self.0.load(key).map_err(refused)
+    }
+    fn delete(&self, key: &str) -> proton_auth_rs::Result<()> {
+        self.0.forget(key).map_err(refused)
+    }
+}
+
+fn refused(error: anyhow::Error) -> proton_auth_rs::Error {
+    proton_auth_rs::Error::Store(error.to_string())
 }
 
 pub fn config() -> ProtonClientConfiguration {
@@ -77,45 +97,19 @@ impl StoredSession {
 pub struct Account {
     pub session: ProtonApiSession,
     pub drive: ProtonDriveClient,
-    active: Arc<Mutex<bool>>,
+    /// Saves renewed tokens until the sign-out.
+    keeper: SessionKeeper,
 }
 impl Account {
     fn attach(session: ProtonApiSession, stored: StoredSession, vault: Arc<dyn Vault>) -> Self {
         let drive = ProtonDriveClient::with_key_passphrases(&session, stored.unlock());
-        let active = Arc::new(Mutex::new(true));
-        let live = active.clone();
-        let template = session.clone();
-        session.http().set_on_tokens_refreshed(move |tokens| {
-            if let Ok(guard) = live.lock()
-                && *guard
-            {
-                let current = StoredSession::capture(
-                    template.resume_parameters_with(tokens),
-                    stored.key_passphrases.clone(),
-                );
-                if let Ok(encoded) = serde_json::to_string(&current) {
-                    let _ = vault.put(ACCOUNT, &encoded);
-                }
-            }
-        });
+        let keeper =
+            SessionKeeper::attach(&session, VaultStore(vault), ACCOUNT, stored.refresh_token);
         Self {
             session,
             drive,
-            active,
+            keeper,
         }
-    }
-}
-impl Account {
-    /// Stop saving refreshed tokens. Signing out calls this itself: a request
-    /// still running elsewhere may hold the account a little longer.
-    fn retire(&self) {
-        *self.active.lock().unwrap_or_else(PoisonError::into_inner) = false;
-        self.session.http().set_on_tokens_refreshed(|_| {});
-    }
-}
-impl Drop for Account {
-    fn drop(&mut self) {
-        self.retire();
     }
 }
 
@@ -280,7 +274,7 @@ impl Auth {
             .unwrap_or_else(PoisonError::into_inner)
             .take();
         if let Some(account) = &account {
-            account.retire();
+            account.keeper.retire();
         }
         self.vault.forget(ACCOUNT)?;
         if let Some(account) = account {
