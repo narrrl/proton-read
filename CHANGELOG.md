@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- You stay signed in when the system's key store refuses to save a renewed session for a moment. The app saves it again until it succeeds. Before, the next start asked for a new sign-in.
+
 ## 0.9.1
 
 - A connection that drops while several pages wait for the same key is tried again instead of failing the chapter (proton-sdk 0.18).
