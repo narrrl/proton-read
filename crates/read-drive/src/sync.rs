@@ -366,7 +366,8 @@ impl Store for ProtonDriveClient {
             return Ok(vec![]);
         }
         Ok(self
-            .enumerate_nodes(&uids)
+            // Names, revisions and times: no need to unlock every file's key.
+            .enumerate_nodes_light(&uids)
             .await?
             .into_iter()
             .filter(|n| !n.trashed && n.name.ends_with(".json"))
