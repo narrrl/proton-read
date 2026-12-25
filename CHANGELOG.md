@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Cloud sync asks Proton for less: details of files in different folders come together (proton-sdk 0.19).
+
 ## 0.9.2
 
 - You stay signed in when the system's key store refuses to save a renewed session for a moment. The app saves it again until it succeeds. Before, the next start asked for a new sign-in.
