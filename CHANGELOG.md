@@ -1,8 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.9.3
 
 - Cloud sync asks Proton for less: details of files in different folders come together (proton-sdk 0.19).
+- Cloud sync lists its files without unlocking the content key of each one, so a sync takes less work on the device.
 
 ## 0.9.2
 

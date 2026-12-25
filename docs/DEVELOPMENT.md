@@ -53,7 +53,8 @@ when upgrading that crate.
 
 ## iOS
 
-macOS, Xcode, XcodeGen and the targets `aarch64-apple-ios` and `aarch64-apple-ios-sim`.
+macOS, Xcode, XcodeGen and the targets `aarch64-apple-ios` and `aarch64-apple-ios-sim`
+(`x86_64-apple-ios` on an Intel Mac).
 
 ```sh
 scripts/mobile.sh ios         # unsigned simulator build
