@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Loading pages from Drive takes less work on the device: decrypting costs about a third of the time it did (proton-sdk 0.19.2).
+
 ## 0.9.3
 
 - Cloud sync asks Proton for less: details of files in different folders come together (proton-sdk 0.19).
