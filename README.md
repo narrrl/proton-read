@@ -67,7 +67,23 @@ Every [release](https://github.com/narrrl/proton-read/releases/latest) has:
 this repository and updates it. Choose **Add App** and enter
 `https://github.com/narrrl/proton-read`.
 
-Then open the app and add a Drive folder, paste a share link or open a file. The
+### Check a download
+
+Each release after 0.9.3 comes with `SHA256SUMS`, and GitHub keeps a signed record of the workflow run
+that built each file. To check a file, download `SHA256SUMS` into the same folder and run there:
+
+```bash
+sha256sum --check --ignore-missing SHA256SUMS
+gh attestation verify proton-read-*-android.apk --repo narrrl/proton-read
+```
+
+The first command finds a damaged download. The second one, with the
+[GitHub CLI](https://cli.github.com/), shows that the file was built by this repository and not
+replaced later. `proton-read-<version>-sbom.cdx.json` lists every crate in the build, as a CycloneDX SBOM.
+
+### First steps
+
+Open the app and add a Drive folder, paste a share link or open a file. The
 [user guide](docs/USER_GUIDE.md) covers the rest.
 
 ## Privacy
