@@ -8,8 +8,8 @@ repository.workspace = true
 
 [dependencies]
 anyhow.workspace = true
-proton-drive-rs = "0.19.0"
-proton-sdk = "0.19.0"
+proton-drive-rs = "0.19.2"
+proton-sdk = "0.19.2"
 proton-auth-rs = { version = "0.8.0", features = ["session"] }
 proton-drive-tree-rs = "0.7.0"
 tokio = { version = "1", features = ["rt-multi-thread"] }
