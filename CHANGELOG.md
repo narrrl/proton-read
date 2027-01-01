@@ -2,7 +2,10 @@
 
 ## Unreleased
 
+## 0.9.4
+
 - Loading pages from Drive takes less work on the device: decrypting costs about a third of the time it did (proton-sdk 0.19.2).
+- A page or file that is not what its author signed is no longer opened. The signature is now checked first (proton-sdk 0.20).
 
 ## 0.9.3
 

@@ -2261,9 +2261,9 @@ dependencies = [
 
 [[package]]
 name = "proton-auth-rs"
-version = "0.8.0"
+version = "0.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "897e28140055e76996e300a12a06f64b83b36e547bf0db5cdf5886366e21a114"
+checksum = "383975c6622bc8ec33b66ed64edfddc35579cacc0013199702e879664f50001a"
 dependencies = [
  "proton-sdk",
  "serde",
@@ -2285,9 +2285,9 @@ dependencies = [
 
 [[package]]
 name = "proton-drive-rs"
-version = "0.19.2"
+version = "0.20.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f41c51ef71475aca16440d00d525bfe54a9d1d1efe64cc8c63ea207a6ca5f7dc"
+checksum = "3f7c0dce1b011930688a8164aa16d2a61c7394cd88c66616c428dd0a75c57a29"
 dependencies = [
  "async-trait",
  "base64 0.23.1",
@@ -2313,9 +2313,9 @@ dependencies = [
 
 [[package]]
 name = "proton-drive-tree-rs"
-version = "0.7.0"
+version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "092b7eab61bb245eb764a4c40e1d63508bb0af1630556e5c0148d6a601ea32cb"
+checksum = "05e2aed7a616912f6cf120d2f3289668b61061523785996e09533c6325579d5a"
 dependencies = [
  "async-trait",
  "futures",
@@ -2328,9 +2328,9 @@ dependencies = [
 
 [[package]]
 name = "proton-media-rs"
-version = "0.8.0"
+version = "0.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "657db7d2c7b6f4ac08b2e2f8c986dcd43bde48941caf29edb24af037c1fdf2df"
+checksum = "dd3a4a2c1b7b2c72c22d3bc382b9dc7dec3b7578b1885cbad3bc83254b7e0209"
 dependencies = [
  "async-trait",
  "futures",
@@ -2345,9 +2345,9 @@ dependencies = [
 
 [[package]]
 name = "proton-sdk"
-version = "0.19.2"
+version = "0.20.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c5f4cd5ce064f9a9483024f47d43bc0b7887979877816b799080e44b24e2af3b"
+checksum = "375139e419018201287770824e1f616cca0c4edaca90b32b751708ea6417176e"
 dependencies = [
  "aes-gcm",
  "async-trait",
@@ -2488,7 +2488,7 @@ dependencies = [
 
 [[package]]
 name = "read-app"
-version = "0.9.3"
+version = "0.9.4"
 dependencies = [
  "anyhow",
  "proton-base-rs",
@@ -2500,7 +2500,7 @@ dependencies = [
 
 [[package]]
 name = "read-bridge"
-version = "0.9.3"
+version = "0.9.4"
 dependencies = [
  "anyhow",
  "jni",
@@ -2514,7 +2514,7 @@ dependencies = [
 
 [[package]]
 name = "read-core"
-version = "0.9.3"
+version = "0.9.4"
 dependencies = [
  "anyhow",
  "regex",
@@ -2524,7 +2524,7 @@ dependencies = [
 
 [[package]]
 name = "read-drive"
-version = "0.9.3"
+version = "0.9.4"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -2549,7 +2549,7 @@ dependencies = [
 
 [[package]]
 name = "read-local"
-version = "0.9.3"
+version = "0.9.4"
 dependencies = [
  "anyhow",
  "proton-drive-rs",
